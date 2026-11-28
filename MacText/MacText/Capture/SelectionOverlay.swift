@@ -1,7 +1,8 @@
 import AppKit
 
-/// Full-screen selection overlay on every display: crosshair, dimmed
-/// surroundings, live pixel size. Esc or a right-click cancels.
+/// Full-screen selection on every display, like macOS screenshots (⇧⌘4):
+/// the system crosshair, no dimming, a grey selection with its pixel size.
+/// Esc or a right-click cancels.
 @MainActor
 final class SelectionOverlay {
 
@@ -28,7 +29,6 @@ final class SelectionOverlay {
             let view = OverlayView(frame: NSRect(origin: .zero, size: screen.frame.size), screen: screen)
             view.onComplete = { [weak self] rect in self?.complete(rect, screen: screen) }
             view.onCancel = { [weak self] in self?.finish(nil) }
-            view.onActivity = { [weak self] in self?.windows.forEach { $0.overlayView?.clearIfIdle(except: view) } }
             window.contentView = view
             windows.append(window)
         }
@@ -40,7 +40,13 @@ final class SelectionOverlay {
         let target = windows.first { NSMouseInRect(mouse, $0.frame, false) } ?? windows.first
         target?.makeKey()
         target?.makeFirstResponder(target?.contentView)
-        NSCursor.crosshair.set()
+        ScreenshotCursor.shared.set()
+        // Activation finishes asynchronously and may reset the cursor once.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isActive else { return }
+            self.windows.forEach { $0.invalidateCursorRects(for: $0.contentView!) }
+            ScreenshotCursor.shared.set()
+        }
     }
 
     func cancel() { finish(nil) }
@@ -81,15 +87,31 @@ final class OverlayWindow: NSWindow {
     var overlayView: OverlayView? { contentView as? OverlayView }
 }
 
+/// The crosshair macOS itself shows for ⇧⌘4 screenshots, loaded from the
+/// system's cursor resources; the standard crosshair if it is missing.
+enum ScreenshotCursor {
+    static let shared: NSCursor = {
+        let base = "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/Resources/cursors/screenshotselection"
+        guard let image = NSImage(contentsOfFile: base + "/cursor.pdf"), image.size.width > 0 else { return .crosshair }
+        let info = NSDictionary(contentsOfFile: base + "/info.plist")
+        let x = (info?["hotx"] as? NSNumber)?.doubleValue ?? Double(image.size.width / 2 - 1)
+        let y = (info?["hoty"] as? NSNumber)?.doubleValue ?? Double(image.size.height / 2 - 1)
+        return NSCursor(image: image, hotSpot: NSPoint(x: x, y: y))
+    }()
+
+    static var isSystemCursor: Bool { shared !== NSCursor.crosshair }
+}
+
+/// Selection surface in the style of macOS screenshots: the screen is not
+/// dimmed and nothing is drawn until the user drags; then a translucent
+/// grey rectangle with its size next to the crosshair.
 final class OverlayView: NSView {
     var onComplete: ((CGRect) -> Void)?
     var onCancel: (() -> Void)?
-    var onActivity: (() -> Void)?
 
     private let screen: NSScreen
     private var start: CGPoint?       // view coordinates
     private var current: CGPoint?
-    private var pointer: CGPoint?
 
     init(frame: NSRect, screen: NSScreen) {
         self.screen = screen
@@ -101,14 +123,9 @@ final class OverlayView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
-    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: ScreenshotCursor.shared) }
+    override func cursorUpdate(with event: NSEvent) { ScreenshotCursor.shared.set() }
 
-    func clearIfIdle(except active: OverlayView) {
-        guard self !== active, start == nil, pointer != nil else { return }
-        pointer = nil
-        needsDisplay = true
-    }
 
     private var selectionRect: CGRect? {
         guard let start, let current else { return nil }
@@ -118,23 +135,21 @@ final class OverlayView: NSView {
     // MARK: Events
 
     override func mouseMoved(with event: NSEvent) {
-        pointer = convert(event.locationInWindow, from: nil)
-        onActivity?()
-        needsDisplay = true
+        ScreenshotCursor.shared.set()
     }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeKey()
+        ScreenshotCursor.shared.set()
         start = convert(event.locationInWindow, from: nil)
         current = start
-        onActivity?()
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard start != nil else { return }
         current = convert(event.locationInWindow, from: nil)
-        pointer = current
+        ScreenshotCursor.shared.set()
         needsDisplay = true
     }
 
@@ -144,6 +159,7 @@ final class OverlayView: NSView {
         let rect = selectionRect ?? .zero
         start = nil
         current = nil
+        needsDisplay = true
         // View coordinates → global screen coordinates.
         let global = CGRect(x: rect.minX + screen.frame.minX, y: rect.minY + screen.frame.minY, width: rect.width, height: rect.height)
         onComplete?(global)
@@ -159,52 +175,47 @@ final class OverlayView: NSView {
 
     // MARK: Drawing
 
+    /// Alpha of the invisible surface: 1/255 is the smallest value the
+    /// window server treats as "hit", so clicks never fall through to the
+    /// app below, while the screen looks exactly as before.
+    static let surfaceAlpha: CGFloat = 1.0 / 255.0
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.28).cgColor)
-        ctx.fill(bounds)
-        guard let rect = selectionRect else {
-            if let pointer { drawGuides(at: pointer, in: ctx) }
-            return
-        }
-        ctx.clear(rect)
-        // Fully transparent pixels let clicks through; 0.005 (> 1/255) keeps
-        // the hole clickable while looking clear.
-        ctx.setFillColor(NSColor.white.withAlphaComponent(0.005).cgColor)
+        ctx.clear(dirtyRect)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(Self.surfaceAlpha).cgColor)
+        ctx.fill(dirtyRect)
+        guard let rect = selectionRect, rect.width > 0 || rect.height > 0 else { return }
+        // Translucent grey area, like the system's screenshot selection.
+        ctx.setFillColor(NSColor(white: 0.5, alpha: 0.28).cgColor)
         ctx.fill(rect)
-        ctx.setStrokeColor(NSColor.white.cgColor)
-        ctx.setLineWidth(1)
-        ctx.stroke(rect.insetBy(dx: 0.5, dy: 0.5))
-        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.35).cgColor)
-        ctx.stroke(rect.insetBy(dx: -0.5, dy: -0.5))
-        drawSizeLabel(for: rect)
+        ctx.setStrokeColor(NSColor(white: 0.25, alpha: 0.45).cgColor)
+        ctx.setLineWidth(1 / max(1, screen.backingScaleFactor))
+        ctx.stroke(rect.insetBy(dx: 0.25, dy: 0.25))
+        if let current { drawSize(of: rect, at: current) }
     }
 
-    private func drawGuides(at point: CGPoint, in ctx: CGContext) {
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.5).cgColor)
-        ctx.setLineWidth(1)
-        ctx.setLineDash(phase: 0, lengths: [4, 4])
-        ctx.move(to: CGPoint(x: point.x.rounded() + 0.5, y: 0)); ctx.addLine(to: CGPoint(x: point.x.rounded() + 0.5, y: bounds.maxY))
-        ctx.move(to: CGPoint(x: 0, y: point.y.rounded() + 0.5)); ctx.addLine(to: CGPoint(x: bounds.maxX, y: point.y.rounded() + 0.5))
-        ctx.strokePath()
-        ctx.setLineDash(phase: 0, lengths: [])
-    }
-
-    private func drawSizeLabel(for rect: CGRect) {
+    /// Width and height in pixels, stacked to the lower right of the
+    /// crosshair (flipped at screen edges), white with a soft shadow.
+    private func drawSize(of rect: CGRect, at point: CGPoint) {
         let (w, h) = Geometry.pixelSize(rect, scale: screen.backingScaleFactor)
-        let text = "\(w) × \(h)" as NSString
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.75)
+        shadow.shadowBlurRadius = 2
+        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.white,
+            .shadow: shadow,
         ]
-        let size = text.size(withAttributes: attributes)
-        var origin = CGPoint(x: rect.maxX - size.width - 12, y: rect.minY - size.height - 12)
-        if origin.y < 4 { origin.y = rect.minY + 6 }
-        origin.x = max(4, origin.x)
-        let pill = CGRect(x: origin.x - 6, y: origin.y - 3, width: size.width + 12, height: size.height + 6)
-        let path = NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2)
-        NSColor.black.withAlphaComponent(0.72).setFill()
-        path.fill()
-        text.draw(at: origin, withAttributes: attributes)
+        let lines = ["\(w)", "\(h)"].map { NSAttributedString(string: $0, attributes: attributes) }
+        let width = lines.map { $0.size().width }.max() ?? 0
+        let lineHeight = lines[0].size().height
+        let height = lineHeight * 2
+        var origin = CGPoint(x: point.x + 12, y: point.y - 14 - height)
+        if origin.x + width > bounds.maxX - 4 { origin.x = point.x - 12 - width }
+        if origin.y < bounds.minY + 4 { origin.y = point.y + 14 }
+        lines[0].draw(at: CGPoint(x: origin.x, y: origin.y + lineHeight))
+        lines[1].draw(at: origin)
     }
 }

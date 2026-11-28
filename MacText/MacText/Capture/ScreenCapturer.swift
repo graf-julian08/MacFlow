@@ -39,9 +39,14 @@ enum ScreenCapturer {
             try Task.checkCancellation()
             return try await capture(rect, on: screen, content: prefetchContent(), retry: false)
         }
-        guard let displayID = screen.displayID,
-              let display = shareable.displays.first(where: { $0.displayID == displayID }) else {
-            throw CaptureError.displayNotFound
+        let display = screen.displayID.flatMap { id in shareable.displays.first { $0.displayID == id } }
+            // One display: it can only be this one (IDs can change briefly).
+            ?? (NSScreen.screens.count == 1 && shareable.displays.count == 1 ? shareable.displays.first : nil)
+        guard let display else {
+            guard retry else { throw CaptureError.displayNotFound }
+            // The display list was stale; fetch it again once.
+            try Task.checkCancellation()
+            return try await capture(rect, on: screen, content: prefetchContent(), retry: false)
         }
         let ownApps = shareable.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
