@@ -3,10 +3,10 @@ import ScreenCaptureKit
 
 /// One finished scan, kept in memory only (never written to disk).
 struct Scan: Identifiable, Sendable {
-    let id = UUID()
+    var id = UUID()
     let date: Date
-    let result: OCRResult
-    let formatted: FormattedText
+    var result: OCRResult
+    var formatted: FormattedText
     /// Text that was put on the clipboard (nil when nothing was copied).
     let copiedText: String?
 }
@@ -23,6 +23,13 @@ final class ScanHistory: ObservableObject {
         scans.insert(scan, at: 0)
         if scans.count > limit { scans.removeLast(scans.count - limit) }
     }
+
+    /// Replaces a scan with an enriched version (same id), if still kept.
+    func replace(_ scan: Scan) {
+        if let index = scans.firstIndex(where: { $0.id == scan.id }) { scans[index] = scan }
+    }
+
+    func scan(id: UUID) -> Scan? { scans.first { $0.id == id } }
 
     func clear() { scans.removeAll() }
 }
@@ -47,9 +54,12 @@ final class ScanCoordinator: ObservableObject {
     private let overlay = SelectionOverlay()
     private var content: Task<SCShareableContent, Error>?
     private var scanTask: Task<Void, Never>?
+    private var enrichTask: Task<Void, Never>?
     private var hudID: UUID?
 
     var onShowResult: ((Scan) -> Void)?
+    /// Called when background document analysis improved a scan.
+    var onScanUpdated: ((Scan) -> Void)?
     var onOpenSettings: (() -> Void)?
 
     private init() {
@@ -73,6 +83,7 @@ final class ScanCoordinator: ObservableObject {
             return
         }
         state = .selecting
+        enrichTask?.cancel()
         HUDController.shared.removeAll()
         content = ScreenCapturer.prefetchContent()
         overlay.begin()
@@ -104,16 +115,13 @@ final class ScanCoordinator: ObservableObject {
 
         scanTask = Task { [weak self] in
             do {
-                // The overlay must be fully gone from the window server
-                // before capturing; it is also excluded by the filter.
-                try await Task.sleep(nanoseconds: 30_000_000)
+                // Critical path: capture → text → clipboard. MacText's own
+                // windows are excluded by the filter, so no waiting here.
                 let image = try await ScreenCapturer.capture(selection.rect, on: selection.screen, content: content)
                 try Task.checkCancellation()
                 let result = try await TextRecognizer.recognize(image, options: options)
                 try Task.checkCancellation()
-                let formatted = await Task.detached(priority: .userInitiated) { TextFormatter.format(result) }.value
-                try Task.checkCancellation()
-                self?.finish(result: result, formatted: formatted, hud: id)
+                self?.finish(result: result, formatted: TextFormatter.format(result), image: image, options: options, hud: id)
             } catch is CancellationError {
                 self?.finishCancelled(hud: id)
             } catch ScreenCapturer.CaptureError.permissionDenied {
@@ -124,7 +132,7 @@ final class ScanCoordinator: ObservableObject {
         }
     }
 
-    private func finish(result: OCRResult, formatted: FormattedText, hud: UUID) {
+    private func finish(result: OCRResult, formatted: FormattedText, image: CGImage, options: TextRecognizer.Options, hud: UUID) {
         defer { reset() }
         let text = formatted.plain
         let codes = result.codes.map(\.payload)
@@ -134,7 +142,8 @@ final class ScanCoordinator: ObservableObject {
             let scan = Scan(date: Date(), result: result, formatted: formatted, copiedText: text)
             history.add(scan)
             HUDController.shared.succeed(hud, title: "Text copied", detail: Self.summary(text),
-                                         action: HUDAction(title: "Show") { [weak self] in self?.onShowResult?(scan) })
+                                         action: HUDAction(title: "Show") { [weak self] in self?.show(scan) })
+            enrich(scan, image: image, options: options)
         } else if !codes.isEmpty {
             let payload = codes.joined(separator: "\n")
             copy(payload)
@@ -142,10 +151,33 @@ final class ScanCoordinator: ObservableObject {
             history.add(scan)
             HUDController.shared.succeed(hud, title: codes.count == 1 ? "Code copied" : "\(codes.count) codes copied",
                                          detail: Self.summary(payload),
-                                         action: HUDAction(title: "Show") { [weak self] in self?.onShowResult?(scan) })
+                                         action: HUDAction(title: "Show") { [weak self] in self?.show(scan) })
         } else {
             // Clipboard stays untouched.
             HUDController.shared.info(hud, title: "No text found", detail: "The clipboard was not changed.", symbol: "text.magnifyingglass")
+        }
+    }
+
+    /// Opens the newest version of a scan (it may have been enriched).
+    private func show(_ scan: Scan) {
+        onShowResult?(history.scan(id: scan.id) ?? scan)
+    }
+
+    /// Document analysis (tables, lists, title) after the text is already
+    /// on the clipboard. Only the result panel's modes use it.
+    private func enrich(_ scan: Scan, image: CGImage, options: TextRecognizer.Options) {
+        enrichTask?.cancel()
+        // Not detached: cancelling enrichTask (a new scan starts) also
+        // cancels Vision. The nonisolated call runs off the main thread.
+        enrichTask = Task(priority: .utility) { [weak self] in
+            let structure = await TextRecognizer.structure(image, options: options)
+            guard let structure, !Task.isCancelled, let self else { return }
+            var enriched = self.history.scan(id: scan.id) ?? scan
+            enriched.result.structure = structure
+            enriched.formatted = TextFormatter.format(enriched.result)
+            guard enriched.formatted != scan.formatted else { return }
+            self.history.replace(enriched)
+            self.onScanUpdated?(enriched)
         }
     }
 

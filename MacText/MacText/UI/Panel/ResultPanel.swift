@@ -35,6 +35,15 @@ final class ResultModel: ObservableObject {
         loadText()
     }
 
+    /// Background document analysis finished for this scan: new modes may
+    /// appear; the current text is refreshed unless the user edited it.
+    func update(_ newer: Scan) {
+        guard newer.id == scan?.id else { return }
+        scan = newer
+        if !availableModes.contains(mode) { mode = .plain }
+        if edits[key] == nil { loadText() }
+    }
+
     private func loadText() {
         guard let scan else { return }
         loading = true
@@ -116,6 +125,10 @@ final class ResultPanelController {
     }
 
     func close() { presenter.close(restoreFocus: true) }
+
+    func scanUpdated(_ scan: Scan) {
+        if presenter.isPresenting { model.update(scan) }
+    }
 
     private func installMonitor() {
         guard monitor == nil else { return }

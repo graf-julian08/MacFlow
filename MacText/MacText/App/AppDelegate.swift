@@ -18,11 +18,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let coordinator = ScanCoordinator.shared
         coordinator.onShowResult = { ResultPanelController.shared.show($0) }
         coordinator.onOpenSettings = { SettingsWindow.shared.show() }
+        coordinator.onScanUpdated = { ResultPanelController.shared.scanUpdated($0) }
         HotkeyManager.shared.onPressed = { ScanCoordinator.shared.hotkeyPressed() }
         registerHotkey(reportFailure: true)
 
         AppSettings.shared.applyLoginItem()     // idempotent
         observeSystem()
+        warmUpRecognition()
 
         let defaults = UserDefaults.standard
         if !defaults.bool(forKey: "didFirstLaunch") {
@@ -67,6 +69,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SettingsWindow.shared.show()
     }
 
+    // MARK: - Speed
+
+    /// Loads Vision's models in the background so the first scan is as
+    /// fast as every later one (cold loading can take many seconds).
+    private func warmUpRecognition() {
+        let options = AppSettings.shared.recognitionOptions
+        Task.detached(priority: .utility) { await TextRecognizer.warmUp(options: options) }
+    }
+
     // MARK: - Hotkey
 
     private func registerHotkey(reportFailure: Bool) {
@@ -92,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     if HotkeyManager.shared.combo == nil { self?.registerHotkey(reportFailure: false) } else { HotkeyManager.shared.refresh() }
+                    self?.warmUpRecognition()
                 }
             })
         }
