@@ -1,13 +1,14 @@
 # MacText
 
-Copy text from anywhere on your screen. Press **⇧⌘T**, drag over text in any app, image, video frame or PDF, and the recognised text is on your clipboard as plain text — on-device, in about a second.
+Copy text from anywhere on your screen. Press **⇧⌘T**, drag over text in any app, image, video frame or PDF, and the recognised text is on your clipboard as plain text — on-device, typically within 0.1–0.4 seconds of letting go.
 
 MacText runs quietly in the background: no Dock icon, no menu bar icon. It is a sibling of [MacFlow](../MacFlow) and uses the same glass design.
 
 ## Features
 
 - **Global shortcut** ⇧⌘T (changeable). Press it again, press Esc or right-click to cancel.
-- **Selection overlay** on every display — mixed Retina/non-Retina setups, all Spaces and full-screen apps. Shows the selection size in pixels. MacText's own windows are never part of the capture.
+- **Selection exactly like a macOS screenshot (⇧⌘4):** the system's own screenshot crosshair, no dimming and no guide lines; while you drag, a translucent grey area with its size in pixels next to the crosshair. Works on every display — mixed Retina/non-Retina setups, all Spaces and full-screen apps. MacText's own windows are never part of the capture.
+- **Instant copy.** Only text recognition sits between letting go and the clipboard; Vision's models are loaded in the background at launch and after wake, so even the first scan is fast. Tables, lists and titles are analysed afterwards, for the result panel.
 - **On-device OCR** with Apple Vision (accurate mode, language correction, automatic language detection). German, English, French and Italian are enabled by default; every language Vision supports on your Mac can be added. On macOS 26 and later, Vision's document analysis additionally reports tables, lists and titles.
 - **Plain text on the clipboard.** Nothing else is written. If no text is found, the clipboard stays exactly as it was. A QR code or barcode with no text around it is copied as its content.
 - **"Text copied" notice** with a **Show** button that opens the result panel:
