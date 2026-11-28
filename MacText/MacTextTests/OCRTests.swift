@@ -82,6 +82,38 @@ final class OCRTests: XCTestCase {
         XCTAssertTrue(text.text(for: .table, tableStyle: .tsv).hasPrefix("Artikel\tMenge\tPreis"))
     }
 
+    func testCopyPathDoesNotWaitForDocumentAnalysis() async throws {
+        let image = Fixture.lines(["Nur Text, sofort kopiert."])
+        let result = try await TextRecognizer.recognize(image)
+        XCTAssertNil(result.structure, "document analysis must not run before copying")
+        XCTAssertTrue(result.hasText)
+    }
+
+    func testDocumentStructureAfterwards() async throws {
+        guard #available(macOS 26.0, *) else { throw XCTSkip("document analysis needs macOS 26") }
+        let rows = [["Artikel", "Menge", "Preis"], ["Äpfel", "12", "3.40"], ["Birnen", "7", "2.10"], ["Kirschen", "250", "5.95"]]
+        var texts: [Fixture.Text] = []
+        for (r, row) in rows.enumerated() {
+            for (c, cell) in row.enumerated() {
+                texts.append(.init(string: cell, x: 40 + CGFloat(c) * 380, y: 40 + CGFloat(r) * 52, size: 32))
+            }
+        }
+        let image = Fixture.image(width: 1300, height: 290, texts)
+        var result = try await TextRecognizer.recognize(image)
+        let structure = await TextRecognizer.structure(image)
+        result.structure = structure
+        let table = try XCTUnwrap(TextFormatter.format(result).table)
+        XCTAssertEqual(table.first, ["Artikel", "Menge", "Preis"])
+        XCTAssertEqual(table.count, 4)
+    }
+
+    func testWarmUpCompletes() async {
+        await TextRecognizer.warmUp()
+        let start = CFAbsoluteTimeGetCurrent()
+        _ = try? await TextRecognizer.recognize(Fixture.lines(["Nach dem Aufwärmen schnell"]))
+        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - start, 1.5)
+    }
+
     func testSmallText() async throws {
         // 12 px text, as in a small UI label on a non-Retina screen.
         let image = Fixture.lines(["Small print: terms and conditions apply."], size: 12, x: 6, top: 6, width: 300)

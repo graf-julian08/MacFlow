@@ -236,3 +236,59 @@ final class HistoryTests: XCTestCase {
         XCTAssertFalse(reloaded.automaticLanguageDetection)
     }
 }
+
+/// The selection looks like macOS screenshots: no dimming, system crosshair.
+@MainActor
+final class OverlayLookTests: XCTestCase {
+
+    private func render(_ view: NSView) -> NSBitmapImageRep {
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep
+    }
+
+    private func maxAlpha(_ rep: NSBitmapImageRep, in rect: CGRect) -> CGFloat {
+        var result: CGFloat = 0
+        let scale = CGFloat(rep.pixelsWide) / rep.size.width
+        let step = 7
+        for y in stride(from: Int(rect.minY * scale), to: Int(rect.maxY * scale), by: step) {
+            for x in stride(from: Int(rect.minX * scale), to: Int(rect.maxX * scale), by: step) {
+                // NSBitmapImageRep rows start at the top.
+                result = max(result, rep.colorAt(x: x, y: rep.pixelsHigh - 1 - y)?.alphaComponent ?? 0)
+            }
+        }
+        return result
+    }
+
+    func testScreenIsNotDimmedBeforeOrAroundTheSelection() throws {
+        let screen = try XCTUnwrap(NSScreen.main)
+        let view = OverlayView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), screen: screen)
+        XCTAssertLessThanOrEqual(maxAlpha(render(view), in: view.bounds), 2.0 / 255.0, "idle overlay must be invisible")
+
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.contentView = view
+        func event(_ type: NSEvent.EventType, _ p: CGPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 100, y: 100)))
+        view.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 200, y: 180)))
+        let rep = render(view)
+        XCTAssertGreaterThan(maxAlpha(rep, in: CGRect(x: 120, y: 120, width: 60, height: 40)), 0.2, "selection is shown")
+        XCTAssertLessThanOrEqual(maxAlpha(rep, in: CGRect(x: 0, y: 0, width: 90, height: 300)), 2.0 / 255.0, "outside stays clear")
+        XCTAssertLessThanOrEqual(maxAlpha(rep, in: CGRect(x: 0, y: 200, width: 400, height: 100)), 2.0 / 255.0, "outside stays clear")
+        view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 200, y: 180)))
+        XCTAssertLessThanOrEqual(maxAlpha(render(view), in: view.bounds), 2.0 / 255.0, "cleared after mouse-up")
+    }
+
+    func testSurfaceStillCatchesClicks() {
+        // 1/255 is the smallest non-zero alpha: invisible, but not click-through.
+        XCTAssertEqual(OverlayView.surfaceAlpha * 255, 1, accuracy: 0.0001)
+    }
+
+    func testUsesTheSystemScreenshotCrosshair() {
+        XCTAssertTrue(ScreenshotCursor.isSystemCursor, "system screenshot cursor not found")
+        XCTAssertEqual(ScreenshotCursor.shared.hotSpot, NSPoint(x: 15, y: 15))
+        XCTAssertEqual(ScreenshotCursor.shared.image.size, NSSize(width: 32, height: 32))
+    }
+}
