@@ -281,7 +281,7 @@ internal static class Program
     // MARK: Actions (Alt)
 
     /// <summary>Alt-drag the file onto an action and release.</summary>
-    private static void RunAction(AutomationElement item, string action)
+    private static void RunAction(AutomationElement item, string action, bool opensDialog = false)
     {
         var visible = StartDrag(item, Input.VK_MENU);
         Check(visible.Contains("mode=Actions"), "actions menu expected: " + visible);
@@ -290,6 +290,7 @@ internal static class Program
         Input.LeftUp();
         Input.KeyUp(Input.VK_MENU);
         Thread.Sleep(150);
+        if (opensDialog) return;             // Esc would cancel the dialog that opens now
         Input.KeyDown(Input.VK_ESCAPE);      // a lone Alt release may focus a menu bar
         Input.KeyUp(Input.VK_ESCAPE);
     }
@@ -325,7 +326,7 @@ internal static class Program
         var window = Explorer.Open(folder);
         try
         {
-            RunAction(Explorer.Item(window, "Datei Ü.png"), move ? "Move to…" : "Copy to…");
+            RunAction(Explorer.Item(window, "Datei Ü.png"), move ? "Move to…" : "Copy to…", opensDialog: true);
             var dialog = Dialogs.WaitForFolderDialog(move ? "Move to" : "Copy to");
             Shot((move ? "move" : "copy") + "-dialog");
             Dialogs.ChooseFolder(dialog, target);
