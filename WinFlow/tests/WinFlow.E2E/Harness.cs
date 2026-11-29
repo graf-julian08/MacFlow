@@ -54,14 +54,17 @@ internal static class Explorer
 {
     public static AutomationElement Open(string folder)
     {
+        var before = Windows().Select(w => w.Current.NativeWindowHandle).ToHashSet();
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
         var name = System.IO.Path.GetFileName(folder);
         var watch = Stopwatch.StartNew();
         while (watch.ElapsedMilliseconds < 20000)
         {
-            var window = AutomationElement.RootElement.FindFirst(TreeScope.Children,
-                new AndCondition(new PropertyCondition(AutomationElement.ClassNameProperty, "CabinetWClass"),
-                                 new PropertyCondition(AutomationElement.NameProperty, name)));
+            // Windows 11 names the window "<folder> - File Explorer" (localised);
+            // otherwise take the Explorer window that just appeared.
+            var windows = Windows();
+            var window = windows.FirstOrDefault(w => w.Current.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase))
+                         ?? windows.FirstOrDefault(w => !before.Contains(w.Current.NativeWindowHandle));
             if (window is not null)
             {
                 if (window.TryGetCurrentPattern(WindowPattern.Pattern, out var p))
@@ -71,8 +74,13 @@ internal static class Explorer
             }
             Thread.Sleep(200);
         }
-        throw new TimeoutException($"Explorer window '{name}' did not appear.");
+        throw new TimeoutException($"Explorer window '{name}' did not appear. Open: " +
+                                   string.Join(" | ", Windows().Select(w => w.Current.Name)));
     }
+
+    private static List<AutomationElement> Windows() =>
+        AutomationElement.RootElement.FindAll(TreeScope.Children,
+            new PropertyCondition(AutomationElement.ClassNameProperty, "CabinetWClass")).Cast<AutomationElement>().ToList();
 
     /// <summary>A file item by name (with or without the hidden extension).</summary>
     public static AutomationElement Item(AutomationElement window, string fileName)
