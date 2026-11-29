@@ -6,9 +6,9 @@ MacText runs quietly in the background: no Dock icon, no menu bar icon. It is a 
 
 ## Features
 
-- **Global shortcut** ⇧⌘T (changeable). Press it again, press Esc or right-click to cancel.
-- **Selection exactly like a macOS screenshot (⇧⌘4):** the system's own screenshot crosshair, no dimming and no guide lines; while you drag, a translucent grey area with its size in pixels next to the crosshair. Works on every display — mixed Retina/non-Retina setups, all Spaces and full-screen apps. MacText's own windows are never part of the capture.
-- **Instant copy.** Only text recognition sits between letting go and the clipboard; Vision's models are loaded in the background at launch and after wake, so even the first scan is fast. Tables, lists and titles are analysed afterwards, for the result panel.
+- **Global shortcut** ⇧⌘T (changeable). Press it again or press Esc to cancel.
+- **Apple's own screenshot selection.** MacText opens the very same selection as ⇧⌘4 (via the system's `screencapture` tool): Apple's crosshair with coordinates, no dimming, Space to pick a whole window, Esc to cancel — on every display, Space and full-screen app. MacText hides its notices before the selection appears.
+- **Instant copy.** Only Apple's hand-over and text recognition sit between letting go and the clipboard; Vision's models are loaded in the background at launch and after wake, so even the first scan is fast. Tables, lists and titles are analysed afterwards, for the result panel.
 - **On-device OCR** with Apple Vision (accurate mode, language correction, automatic language detection). German, English, French and Italian are enabled by default; every language Vision supports on your Mac can be added. On macOS 26 and later, Vision's document analysis additionally reports tables, lists and titles.
 - **Plain text on the clipboard.** Nothing else is written. If no text is found, the clipboard stays exactly as it was. A QR code or barcode with no text around it is copied as its content.
 - **"Text copied" notice** with a **Show** button that opens the result panel:
@@ -54,7 +54,8 @@ MacText opens at login (switch it off in its settings). Open MacText again at an
 ## Privacy
 
 - Recognition runs entirely on your Mac. MacText makes no network connections.
-- Captured images exist only in memory during recognition and are never written to disk.
+- Apple's screenshot tool can only hand over a file. MacText gives it a fresh folder that only your user account can read (inside your private temporary folder, not synced or backed up), reads the image into memory the moment the tool finishes and deletes the file and folder immediately. Leftovers from a crash are removed at the next launch. Recognition itself works in memory only.
+- Holding Control while selecting makes macOS copy the screenshot to the clipboard instead; MacText then reads it from there and replaces it with the text.
 - The history and the clipboard backup live in memory and disappear when MacText quits.
 - Settings (shortcut, languages, toggles) are stored in `~/Library/Preferences/com.mactext.app.plist`.
 
@@ -81,11 +82,11 @@ Builds go to `~/Library/Caches/MacText-build`, outside the (possibly synced) pro
 | Path | Contents |
 |---|---|
 | `MacText/App` | entry point, app delegate, scan coordinator |
-| `MacText/Capture` | selection overlay, ScreenCaptureKit capture |
+| `MacText/Capture` | hand-over from Apple's screenshot selection |
 | `MacText/OCR` | Vision recognition, text formatting modes |
 | `MacText/Core` | clipboard, hotkey, settings, permissions, data detection |
 | `MacText/UI` | status notice (HUD), result panel, settings, permission popup |
-| `MacTextTests` | unit, OCR and live-screen tests |
+| `MacTextTests` | unit, OCR and live-screen tests (incl. the full scan and clipboard restore) |
 
 ## License
 

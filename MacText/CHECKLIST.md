@@ -1,4 +1,4 @@
-# MacText 1.0.1 — manual test checklist
+# MacText 1.0.2 — manual test checklist
 
 Status legend: **VERIFIED** = executed and checked on this Mac (evidence noted) · **NOT VERIFIED** = could not be executed automatically; needs a person at the Mac.
 
@@ -19,13 +19,15 @@ Test Mac: MacBook (Apple silicon), macOS 27.0.1, one built-in Retina display (15
 
 | Area | Status | Evidence |
 |---|---|---|
-| Overlay appears on every screen in < 100 ms | VERIFIED (1 screen) | 2.2–8.3 ms measured; level screenSaver, all Spaces + full-screen auxiliary |
-| No dimming, no guide lines; system screenshot crosshair (hotspot 15,15) | VERIFIED | `OverlayLookTests`: max alpha outside the selection ≤ 1/255; cursor loaded from the system's `screenshotselection` resource |
-| Copy path speed after warm-up (capture + accurate OCR) | VERIFIED | line 135–261 ms, 900×400 pt 307–327 ms, full screen 338–372 ms (`BenchmarkTests`) |
-| Copy does not wait for document analysis | VERIFIED | `testCopyPathDoesNotWaitForDocumentAnalysis`; structure added afterwards (`testDocumentStructureAfterwards`) |
-| Drag → correct global rect; overlay gone before capture | VERIFIED | synthesised mouse events |
-| Esc, right-click, 2×1 pt selection cancel; repeated trigger ignored | VERIFIED | synthesised events |
-| Real ScreenCaptureKit capture of another app's window, own overlay excluded | VERIFIED | captured text "Probe Größe 4711", no "OVERLAY"/"SECRET" |
+| ⇧⌘T opens Apple's own screenshot selection (`screencapture -i`) | VERIFIED | visible 73–85 ms after the hotkey, through `ScanCoordinator` |
+| Pressing ⇧⌘T again cancels; no file or folder left; clipboard untouched | VERIFIED | `testHotkeyOpensAppleSelectionAndSecondPressCancels` |
+| Capture of another app's window → text on the clipboard (plain text only) | VERIFIED | "Probe Größe 4711" copied; single plain-text item |
+| Restore Previous Clipboard brings back all items and types | VERIFIED | 2 items with string, RTF and URL restored exactly |
+| Two scans in a row still restore the original clipboard | VERIFIED | `testTwoScansKeepTheOriginalClipboardForRestore` |
+| No text → clipboard not written (changeCount unchanged) | VERIFIED | `testNoTextLeavesClipboardUntouched` |
+| Every result-panel mode contains the recognised text | VERIFIED | checked for all available modes |
+| Speed: recognise + copy after the hand-over | VERIFIED | 60–64 ms (one line), 160–246 ms (900×400 pt), 235–241 ms (full screen) |
+| Capture file deleted right away; private folder 0700 | VERIFIED | `CaptureHandoverTests`, no `MacText-capture-*` left |
 
 ## Manual (needs a person)
 
@@ -33,15 +35,15 @@ Test Mac: MacBook (Apple silicon), macOS 27.0.1, one built-in Retina display (15
 |---|---|---|---|
 | 1 | First launch from /Applications | Permission popup (no permission) | NOT VERIFIED |
 | 2 | Open System Settings → allow → Restart MacText | MacText relaunches, "MacText is ready" notice | NOT VERIFIED |
-| 3 | Press ⇧⌘T with real keyboard | Screenshot crosshair, screen not dimmed | NOT VERIFIED |
-| 4 | Drag over text with real mouse | "Text copied" notice right after letting go; ⌘V pastes plain text | NOT VERIFIED |
+| 3 | Press ⇧⌘T with real keyboard | Apple's screenshot crosshair with coordinates | NOT VERIFIED (started programmatically: VERIFIED) |
+| 4 | Drag over text with real mouse | "Text copied" right after letting go (no 5 s floating-thumbnail delay); ⌘V pastes plain text | NOT VERIFIED (synthetic mouse input needs Accessibility) |
 | 5 | Drag over empty area | "No text found"; clipboard unchanged | NOT VERIFIED |
 | 6 | Click Show | Result panel; modes, Tab/arrows, ⌘C, Esc | NOT VERIFIED |
 | 7 | Restore Previous Clipboard | Previous content back (e.g. an image) | NOT VERIFIED (logic VERIFIED in tests) |
 | 8 | Translate | System translation sheet, replaces text | NOT VERIFIED |
-| 9 | Second display, mixed Retina | Overlay on both, correct capture | NOT VERIFIED (only one display available) |
-| 10 | Full-screen app / other Space | Overlay appears there without switching Space | NOT VERIFIED |
-| 11 | Sleep with overlay open, wake | Overlay cancelled; shortcut still works | NOT VERIFIED |
+| 9 | Second display, mixed Retina | Apple's selection on both, correct capture | NOT VERIFIED (only one display available) |
+| 10 | Full-screen app / other Space | Apple's selection appears there | NOT VERIFIED |
+| 11 | Sleep during a selection, wake | Selection cancelled; shortcut still works | NOT VERIFIED |
 | 12 | Change shortcut in settings; try a taken one | New one works; taken one rejected with message | NOT VERIFIED |
 | 13 | Log out / in | MacText starts in background (login item) | NOT VERIFIED |
 | 14 | Open MacText again while running | Settings window | NOT VERIFIED |

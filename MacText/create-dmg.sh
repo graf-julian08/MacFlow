@@ -46,7 +46,8 @@ automatically at login. Open MacText again to see its settings.
 
 USE
 Press ⇧⌘T, then drag over any text. It is recognised on-device and
-copied to the clipboard as plain text. Esc or a right-click cancels.
+copied to the clipboard as plain text. The selection is Apple's own (as
+for ⇧⌘4); Esc cancels.
 Click “Show” on the notice to switch between Plain Text, Keep Layout,
 Single Paragraph, Table and Markdown, edit, translate or restore the
 previous clipboard. The shortcut can be changed in the settings.
@@ -56,9 +57,10 @@ REQUIREMENTS
 • Screen Recording permission.
 
 PRIVACY
-Everything runs locally. Captured images stay in memory and are never
-saved; MacText makes no network connections. Recent scans are kept in
-memory only and are gone when MacText quits.
+Everything runs locally; MacText makes no network connections. Apple's
+screenshot tool hands the image over as a file in a private folder that
+only you can read; MacText reads it into memory and deletes it at once.
+Recent scans are kept in memory only and are gone when MacText quits.
 README
 
 rm -f "$DMG" "$DMG.sha256"
