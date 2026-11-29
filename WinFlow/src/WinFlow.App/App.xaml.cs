@@ -35,6 +35,7 @@ public partial class App : Application
             ModifierKey.Ctrl => InteractionMode.Tools,
             _ => InteractionMode.Actions,
         });
+        UI.ShelfWindow.Shared.ShowIfNotEmpty();
         TestLog.Write("ready");
     }
 
@@ -43,7 +44,8 @@ public partial class App : Application
         try
         {
             var result = await item.Run(files, CancellationToken.None);
-            TestLog.Write($"result success={result.Success} title={result.Title} outputs={string.Join('|', result.Outputs)}");
+            TestLog.Write($"result success={result.Success} cancelled={result.Cancelled} title={result.Title} outputs={string.Join('|', result.Outputs)}");
+            if (result.Cancelled) return;
             if (result.Success) UI.StatusToast.Shared.ShowSuccess(result.Title, item.Note ?? result.Detail, result.Outputs);
             else UI.StatusToast.Shared.ShowFailure(result.Title, result.Detail);
         }

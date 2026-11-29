@@ -41,6 +41,11 @@ internal static class Program
             Run("mode_switch_and_copy_path", () => ModeSwitchCopyPath(root));
             Run("two_files_to_bmp", () => TwoFiles(root));
             Run("more_page_to_ico", () => MorePage(root));
+            Run("action_shortcut", () => ActionShortcut(root));
+            Run("action_copy_to", () => ActionTransfer(root, move: false));
+            Run("action_move_to", () => ActionTransfer(root, move: true));
+            Run("action_float_and_drag_out", () => ActionFloat(root));
+            Run("action_terminal", () => ActionTerminal(root));
             Run("process_alive_and_explorer_responsive", () =>
             {
                 Check(!process.HasExited, "WinFlow exited");
@@ -269,6 +274,131 @@ internal static class Program
             var (format, w, h) = Files.Image(Path.Combine(folder, "icon source.ico"));
             Check(format == "ico" && w > 0 && w <= 256, $"wrong icon {format} {w}x{h}");
             return $"MORE → page 2 (locked), ICO {w}x{h} written";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    // MARK: Actions (Alt)
+
+    /// <summary>Alt-drag the file onto an action and release.</summary>
+    private static void RunAction(AutomationElement item, string action)
+    {
+        var visible = StartDrag(item, Input.VK_MENU);
+        Check(visible.Contains("mode=Actions"), "actions menu expected: " + visible);
+        MoveToItem(visible, action);
+        log.Mark();
+        Input.LeftUp();
+        Input.KeyUp(Input.VK_MENU);
+        Thread.Sleep(150);
+        Input.KeyDown(Input.VK_ESCAPE);      // a lone Alt release may focus a menu bar
+        Input.KeyUp(Input.VK_ESCAPE);
+    }
+
+    private static string ActionShortcut(string root)
+    {
+        var folder = NewFolder(root, "shortcut");
+        var source = Path.Combine(folder, "Ziel Datei.png");
+        Files.WritePng(source, 40, 40);
+        var window = Explorer.Open(folder);
+        try
+        {
+            RunAction(Explorer.Item(window, "Ziel Datei.png"), "Shortcut");
+            var result = log.WaitFor("result", 8000) ?? throw new Exception("no result");
+            Check(result.Contains("success=True"), result);
+            var lnk = Path.Combine(folder, "Ziel Datei.png - Shortcut.lnk");
+            Check(File.Exists(lnk), "shortcut missing");
+            var target = Files.ShortcutTarget(lnk);
+            Check(string.Equals(target, source, StringComparison.OrdinalIgnoreCase), $"shortcut points to '{target}'");
+            return "real .lnk pointing to the file";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    private static string ActionTransfer(string root, bool move)
+    {
+        var folder = NewFolder(root, move ? "move-src" : "copy-src");
+        var target = NewFolder(root, move ? "move-dst" : "copy-dst");
+        var source = Path.Combine(folder, "Datei Ü.png");
+        Files.WritePng(source, 64, 32);
+        var hash = Files.Hash(source);
+        File.WriteAllText(Path.Combine(target, "Datei Ü.png"), "existing");      // must not be overwritten
+        var window = Explorer.Open(folder);
+        try
+        {
+            RunAction(Explorer.Item(window, "Datei Ü.png"), move ? "Move to…" : "Copy to…");
+            var dialog = Dialogs.WaitForFolderDialog(move ? "Move to" : "Copy to");
+            Shot((move ? "move" : "copy") + "-dialog");
+            Dialogs.ChooseFolder(dialog, target);
+            var result = log.WaitFor("result", 10000) ?? throw new Exception("no result");
+            Check(result.Contains("success=True"), result);
+            var copied = Path.Combine(target, "Datei Ü (2).png");
+            Check(File.Exists(copied) && Files.Hash(copied) == hash, "transferred file missing or different");
+            Check(File.ReadAllText(Path.Combine(target, "Datei Ü.png")) == "existing", "existing file was overwritten");
+            Check(File.Exists(source) != move, move ? "original still there after move" : "original gone after copy");
+            return move ? "moved, verified, original removed, nothing overwritten" : "copied, verified, original kept, nothing overwritten";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    private static string ActionFloat(string root)
+    {
+        var folder = NewFolder(root, "float-src");
+        var target = NewFolder(root, "float-dst");
+        var source = Path.Combine(folder, "schwebend.png");
+        Files.WritePng(source, 50, 50);
+        var hash = Files.Hash(source);
+        var window = Explorer.Open(folder);
+        try
+        {
+            RunAction(Explorer.Item(window, "schwebend.png"), "Float");
+            Check(log.WaitFor("shelf items=1", 6000) is not null, "shelf did not take the file: " + string.Join(" / ", log.New()));
+            Thread.Sleep(600);
+            Shot("shelf");
+            Explorer.Close(window);
+            var dst = Explorer.Open(target);
+            var shelf = AutomationElement.RootElement.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.NameProperty, "WinFlow Shelf"))
+                        ?? throw new Exception("shelf window not found");
+            var row = shelf.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "schwebend.png"))
+                      ?? throw new Exception("shelf row not found");
+            var from = row.Current.BoundingRectangle;
+            var to = dst.Current.BoundingRectangle;
+            log.Mark();
+            Input.Glide((int)(from.Left + from.Width / 2), (int)(from.Top + from.Height / 2), 8);
+            Thread.Sleep(200);
+            Input.LeftDown();
+            Input.Glide((int)(from.Left + from.Width / 2) - 20, (int)(from.Top + from.Height / 2) - 10, 5, 30);
+            Input.Glide((int)(to.Left + to.Width / 2), (int)(to.Top + to.Height / 2), 20, 25);
+            Thread.Sleep(400);
+            Input.LeftUp();
+            var done = log.WaitFor("shelf drag-done", 6000) ?? throw new Exception("drag from the shelf did not finish: " + string.Join(" / ", log.New()));
+            var copied = Path.Combine(target, "schwebend.png");
+            for (var i = 0; i < 40 && !File.Exists(copied); i++) Thread.Sleep(100);
+            Check(File.Exists(copied) && Files.Hash(copied) == hash, "Explorer did not receive the file: " + done);
+            Check(File.Exists(source) && Files.Hash(source) == hash, "original moved or changed");
+            Explorer.Close(dst);
+            return "shelf holds the file; dragged into Explorer as a copy, original kept";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    private static string ActionTerminal(string root)
+    {
+        var folder = NewFolder(root, "terminal");
+        var source = Path.Combine(folder, "t.png");
+        Files.WritePng(source, 20, 20);
+        var before = Process.GetProcesses().Where(p => p.ProcessName is "powershell" or "WindowsTerminal" or "OpenConsole").Select(p => p.Id).ToHashSet();
+        var window = Explorer.Open(folder);
+        try
+        {
+            RunAction(Explorer.Item(window, "t.png"), "Terminal");
+            var result = log.WaitFor("result", 8000) ?? throw new Exception("no result");
+            Check(result.Contains("success=True"), result);
+            Thread.Sleep(1500);
+            var started = Process.GetProcesses().Where(p => p.ProcessName is "powershell" or "WindowsTerminal" or "OpenConsole" && !before.Contains(p.Id)).ToList();
+            Check(started.Count > 0, "no terminal process started");
+            Shot("terminal");
+            foreach (var p in started) { try { p.Kill(true); } catch (Exception) { } }
+            return $"{EventLog.Field(result, "title")}… started ({started[0].ProcessName})";
         }
         finally { ReleaseAll(); Explorer.Close(window); }
     }

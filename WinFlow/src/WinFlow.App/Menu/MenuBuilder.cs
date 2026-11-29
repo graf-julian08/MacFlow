@@ -69,14 +69,67 @@ internal static class MenuBuilder
     private static List<RadialItem> ActionItems(IReadOnlyList<ClassifiedFile> files)
     {
         if (files.Count == 0) return [];
+        static string Count(IReadOnlyList<ClassifiedFile> l) => l.Count == 1 ? Path.GetFileName(l[0].Path.TrimEnd(Path.DirectorySeparatorChar)) : $"{l.Count} items";
         return
         [
-            new RadialItem("action.copyPath", "Copy Path", "", SupportStatus.Verified, (list, _) =>
+            new RadialItem("action.share", "Share", "\uE72D", SupportStatus.Verified, async (list, _) =>
+            {
+                await Application.Current.Dispatcher.InvokeAsync(() => Actions.ShareUI.ShowAsync(UI.ShareHost.Handle, list.Select(f => f.Path).ToList())).Task.Unwrap();
+                return ActionResult.Ok("Share", Count(list));
+            }),
+            new RadialItem("action.float", "Float", "\uE718", SupportStatus.Verified, (list, _) =>
+            {
+                Application.Current.Dispatcher.Invoke(() => UI.ShelfWindow.Shared.Add(list.Select(f => f.Path)));
+                return Task.FromResult(ActionResult.Ok("Added to the shelf", Count(list)));
+            }),
+            new RadialItem("action.copyTo", "Copy to…", "\uE8C8", SupportStatus.Verified, (list, ct) => TransferAsync(list, move: false, ct)),
+            new RadialItem("action.moveTo", "Move to…", "\uE8DE", SupportStatus.Verified, (list, ct) => TransferAsync(list, move: true, ct)),
+            new RadialItem("action.copyPath", "Copy Path", "\uE71B", SupportStatus.Verified, (list, _) =>
             {
                 var text = string.Join(Environment.NewLine, list.Select(f => f.Path));
                 Application.Current.Dispatcher.Invoke(() => Clipboard.SetText(text));
                 return Task.FromResult(ActionResult.Ok(list.Count == 1 ? "Path copied" : $"{list.Count} paths copied", text));
             }),
+            new RadialItem("action.reveal", "Explorer", "\uEC50", SupportStatus.Verified, (list, _) =>
+            {
+                Actions.Shell.Reveal(list.Select(f => f.Path).ToList());
+                return Task.FromResult(ActionResult.Ok("Shown in Explorer", Count(list)));
+            }),
+            new RadialItem("action.terminal", "Terminal", "\uE756", SupportStatus.Verified, (list, _) =>
+            {
+                var first = list[0].Path;
+                var folder = Directory.Exists(first) ? first : Path.GetDirectoryName(first)!;
+                var app = Actions.Shell.OpenTerminal(folder);
+                return Task.FromResult(ActionResult.Ok($"Opened {app}", folder));
+            }),
+            new RadialItem("action.shortcut", "Shortcut", "\uE71B", SupportStatus.Verified, (list, _) =>
+            {
+                var links = list.Select(f => Actions.Shell.CreateShortcut(f.Path)).ToArray();
+                return Task.FromResult(ActionResult.Ok(links.Length == 1 ? "Shortcut created" : $"{links.Length} shortcuts created",
+                                                       Path.GetFileName(links[0]), links));
+            }),
         ];
     }
+
+    /// <summary>Copy to… / Move to…: asks for the folder, then a safe transfer (never overwrites).</summary>
+    private static async Task<ActionResult> TransferAsync(IReadOnlyList<ClassifiedFile> list, bool move, CancellationToken ct)
+    {
+        var folder = await Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = move ? "Move to" : "Copy to",
+                InitialDirectory = LastFolder ?? Path.GetDirectoryName(list[0].Path) ?? "",
+            };
+            return dialog.ShowDialog() == true ? dialog.FolderName : null;
+        });
+        if (folder is null) return new ActionResult(true, "", null, []) { Cancelled = true };
+        LastFolder = folder;
+        var done = await FileTransfer.TransferAsync(list.Select(f => f.Path).ToList(), folder, move, cancellation: ct);
+        var verb = move ? "Moved" : "Copied";
+        return ActionResult.Ok(done.Count == 1 ? $"{verb} to {Path.GetFileName(folder)}" : $"{verb} {done.Count} items to {Path.GetFileName(folder)}",
+                               done.Count == 1 ? Path.GetFileName(done[0].Destination) : folder, [.. done.Select(d => d.Destination)]);
+    }
+
+    private static string? LastFolder;
 }

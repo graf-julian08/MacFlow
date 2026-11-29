@@ -250,3 +250,73 @@ public class RadialPagerTests
         Assert.Equal(0, pager.Page);
     }
 }
+
+public class FileTransferTests : IDisposable
+{
+    private readonly string root = Directory.CreateTempSubdirectory("wf-transfer-").FullName;
+    public void Dispose() => Directory.Delete(root, recursive: true);
+
+    private string Make(string relative, string content = "x")
+    {
+        var path = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    [Fact]
+    public async Task CopyKeepsOriginalAndNeverOverwrites()
+    {
+        var source = Make("src/Bericht Ü.txt", "neu");
+        Make("dst/Bericht Ü.txt", "alt");
+        var result = await FileTransfer.TransferAsync([source], Path.Combine(root, "dst"), move: false);
+        Assert.Equal(Path.Combine(root, "dst", "Bericht Ü (2).txt"), result[0].Destination);
+        Assert.Equal("neu", File.ReadAllText(result[0].Destination));
+        Assert.Equal("alt", File.ReadAllText(Path.Combine(root, "dst", "Bericht Ü.txt")));
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
+    public async Task MoveFilesAndFolders()
+    {
+        var file = Make("src/a.tar.gz", "gz");
+        Make("src/folder/inner/b.txt", "b");
+        Directory.CreateDirectory(Path.Combine(root, "dst"));
+        var result = await FileTransfer.TransferAsync([file, Path.Combine(root, "src", "folder")], Path.Combine(root, "dst"), move: true);
+        Assert.False(File.Exists(file));
+        Assert.False(Directory.Exists(Path.Combine(root, "src", "folder")));
+        Assert.Equal("gz", File.ReadAllText(Path.Combine(root, "dst", "a.tar.gz")));
+        Assert.Equal("b", File.ReadAllText(Path.Combine(root, "dst", "folder", "inner", "b.txt")));
+        Assert.Equal(2, result.Count);
+    }
+
+    [Fact]
+    public async Task FolderCopyIsComplete()
+    {
+        Make("src/f/1.txt", "1");
+        Make("src/f/sub/2.txt", "2");
+        Directory.CreateDirectory(Path.Combine(root, "src", "f", "empty"));
+        Directory.CreateDirectory(Path.Combine(root, "dst"));
+        var result = await FileTransfer.TransferAsync([Path.Combine(root, "src", "f")], Path.Combine(root, "dst"), move: false);
+        Assert.True(FileTransfer.SameContent(Path.Combine(root, "src", "f"), result[0].Destination));
+        Assert.True(Directory.Exists(Path.Combine(root, "dst", "f", "empty")));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(root, "dst"), SafeOutput.TempPrefix + "*"));
+    }
+
+    [Fact]
+    public async Task FolderCannotGoIntoItself()
+    {
+        Make("f/sub/x.txt");
+        await Assert.ThrowsAsync<IOException>(() => FileTransfer.TransferAsync([Path.Combine(root, "f")], Path.Combine(root, "f", "sub"), move: true));
+        Assert.True(File.Exists(Path.Combine(root, "f", "sub", "x.txt")));
+    }
+
+    [Fact]
+    public async Task MissingSourceOrTargetFailsBeforeAnything()
+    {
+        var a = Make("a.txt");
+        await Assert.ThrowsAsync<FileNotFoundException>(() => FileTransfer.TransferAsync([a, Path.Combine(root, "gone.txt")], root, move: true));
+        Assert.True(File.Exists(a));
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => FileTransfer.TransferAsync([a], Path.Combine(root, "nope"), move: false));
+    }
+}

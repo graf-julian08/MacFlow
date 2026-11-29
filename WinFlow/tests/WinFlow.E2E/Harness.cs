@@ -143,8 +143,49 @@ internal static class Explorer
     }
 }
 
+/// <summary>Windows' own folder picker, driven through UI Automation.</summary>
+internal static class Dialogs
+{
+    public static AutomationElement WaitForFolderDialog(string title)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 10000)
+        {
+            var dialog = AutomationElement.RootElement.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window),
+                new PropertyCondition(AutomationElement.NameProperty, title)));
+            if (dialog is not null) return dialog;
+            Thread.Sleep(200);
+        }
+        throw new TimeoutException($"Dialog '{title}' did not appear.");
+    }
+
+    public static void ChooseFolder(AutomationElement dialog, string folder)
+    {
+        var edit = dialog.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))
+            .Cast<AutomationElement>()
+            .FirstOrDefault(e => e.Current.Name.StartsWith("Folder", StringComparison.OrdinalIgnoreCase))
+            ?? throw new Exception("folder field not found");
+        ((ValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern)).SetValue(folder);
+        Thread.Sleep(300);
+        var button = dialog.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button))
+            .Cast<AutomationElement>()
+            .FirstOrDefault(b => b.Current.Name.Equals("Select Folder", StringComparison.OrdinalIgnoreCase))
+            ?? throw new Exception("Select Folder button not found");
+        ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    }
+}
+
 internal static class Files
 {
+    /// <summary>Target of a .lnk via Windows Script Host (independent of WinFlow).</summary>
+    public static string ShortcutTarget(string lnk)
+    {
+        var type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new Exception("WScript.Shell missing");
+        dynamic shell = Activator.CreateInstance(type)!;
+        return (string)shell.CreateShortcut(lnk).TargetPath;
+    }
+
     public static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
     /// <summary>A PNG with transparency and a gradient (real pixel content).</summary>

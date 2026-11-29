@@ -6,6 +6,9 @@ namespace WinFlow.App.Menu;
 /// <summary>Outcome of one action, shown in the status notice.</summary>
 public sealed record ActionResult(bool Success, string Title, string? Detail, IReadOnlyList<string> Outputs)
 {
+    /// <summary>The user dismissed a dialog: no notice, nothing happened.</summary>
+    public bool Cancelled { get; init; }
+
     public static ActionResult Ok(string title, string? detail, params string[] outputs) => new(true, title, detail, outputs);
     public static ActionResult Fail(string title, string? detail) => new(false, title, detail, []);
 }
