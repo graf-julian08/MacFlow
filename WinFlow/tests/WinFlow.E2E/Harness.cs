@@ -160,6 +160,23 @@ internal static class Dialogs
         throw new TimeoutException($"Dialog '{title}' did not appear.");
     }
 
+    public static AutomationElement WaitForWindowStartingWith(string prefix)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 10000)
+        {
+            var window = AutomationElement.RootElement.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window))
+                .Cast<AutomationElement>().FirstOrDefault(w => w.Current.Name.StartsWith(prefix + " —", StringComparison.Ordinal));
+            if (window is not null) return window;
+            Thread.Sleep(200);
+        }
+        throw new TimeoutException($"Window '{prefix} — …' did not appear.");
+    }
+
+    public static AutomationElement ById(AutomationElement root, string id) =>
+        root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id))
+        ?? throw new Exception($"control '{id}' not found");
+
     public static void ChooseFolder(AutomationElement dialog, string folder)
     {
         var edit = dialog.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))
@@ -203,6 +220,50 @@ internal static class Files
         }
         var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
         var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
+    }
+
+    public static double MeanBrightness(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        var bgra = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+        var pixels = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
+        bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
+        double sum = 0;
+        for (var i = 0; i < pixels.Length; i += 4) sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
+        return sum / (pixels.Length / 4) / 3;
+    }
+
+    public static void WriteJpegWithAuthor(string path, int width, int height, string author)
+    {
+        var pixels = new byte[width * height * 3];
+        for (var i = 0; i < pixels.Length; i++) pixels[i] = (byte)(i % 251);
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr24, null, pixels, width * 3);
+        var metadata = new BitmapMetadata("jpg") { Author = new System.Collections.ObjectModel.ReadOnlyCollection<string>([author]) };
+        var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
+        encoder.Frames.Add(BitmapFrame.Create(bitmap, null, metadata, null));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
+    }
+
+    /// <summary>EXIF Artist read through Windows' own WIC decoder.</summary>
+    public static string? JpegAuthor(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        return frame.Metadata is BitmapMetadata m && m.Author is { Count: > 0 } a ? a[0] : null;
+    }
+
+    public static void WriteNoiseJpeg(string path, int width, int height)
+    {
+        var random = new Random(7);
+        var pixels = new byte[width * height * 3];
+        random.NextBytes(pixels);
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr24, null, pixels, width * 3);
+        var encoder = new JpegBitmapEncoder { QualityLevel = 98 };
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(path);
         encoder.Save(stream);

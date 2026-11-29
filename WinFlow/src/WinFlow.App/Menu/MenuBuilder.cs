@@ -36,8 +36,60 @@ internal static class MenuBuilder
     {
         InteractionMode.Convert => ConvertItems(files),
         InteractionMode.Actions => ActionItems(files),
-        _ => [],
+        _ => ToolItems(files),
     };
+
+    /// <summary>Image formats the tools can open.</summary>
+    private static readonly HashSet<string> EditableImages = ["jpg", "png", "webp", "tiff", "avif", "bmp", "gif", "jp2", "jxl", "heic", "psd", "tga", "ico", "svg", "exr"];
+
+    private static List<RadialItem> ToolItems(IReadOnlyList<ClassifiedFile> files)
+    {
+        if (files.Count == 0) return [];
+        var items = new List<RadialItem>();
+        if (files.All(f => f.Format is { } fmt && EditableImages.Contains(fmt.Id)))
+        {
+            if (files.Count == 1)
+            {
+                items.Add(Panel("tool.compress", "Compress", "\uE7B8", f => new UI.Tools.CompressPanel(f[0])));
+                items.Add(Panel("tool.metadata", "Metadata", "\uE946", f => new UI.Tools.MetadataPanel(f[0])));
+                items.Add(Panel("tool.enhance", "Edit", "\uE790", f => new UI.Tools.EnhancePanel(f[0])));
+                items.Add(Panel("tool.crop", "Crop", "\uE7A8", f => new UI.Tools.CropPanel(f[0])));
+                items.Add(Panel("tool.rotate", "Rotate", "\uE7AD", f => new UI.Tools.RotatePanel(f[0])));
+            }
+            items.Add(new RadialItem("tool.clean", "Clean Metadata", "\uE74D", SupportStatus.Verified, async (list, ct) =>
+            {
+                var outputs = new List<string>();
+                foreach (var f in list) outputs.Add(await Engines.Tools.ImageTools.WriteMetadataAsync(f, new Dictionary<string, string>(), false, true, ct));
+                return ActionResult.Ok(list.Count == 1 ? "Metadata removed" : $"Metadata removed from {list.Count} pictures",
+                                       outputs.Count == 1 ? Path.GetFileName(outputs[0]) : $"{outputs.Count} new files", [.. outputs]);
+            }));
+            if (files.Count == 1)
+            {
+                items.Add(Panel("tool.background", "Background", "\uE771", f => new UI.Tools.BackgroundPanel(f[0])));
+                items.Add(Panel("tool.resize", "Resize", "\uE740", f => new UI.Tools.ResizePanel(f[0])));
+            }
+            items.Add(new RadialItem("tool.makePdf", "Make PDF", "\uE8A5", SupportStatus.Verified, async (list, ct) =>
+            {
+                var pdf = await Engines.Tools.ImageTools.MakePdfAsync(list, ct);
+                return ActionResult.Ok(list.Count == 1 ? "PDF created" : $"PDF with {list.Count} pages created", Path.GetFileName(pdf), pdf);
+            }));
+        }
+        return items;
+    }
+
+    /// <summary>A tool with a popup: opening the panel is the action; the panel reports the result.</summary>
+    private static RadialItem Panel(string id, string label, string glyph, Func<IReadOnlyList<ClassifiedFile>, Window> create) =>
+        new(id, label, glyph, SupportStatus.Verified, (list, _) =>
+        {
+            Application.Current.Dispatcher.Invoke(() =>
+            {
+                var panel = create(list);
+                panel.Show();
+                panel.Activate();
+                Diagnostics.TestLog.Write($"panel-open id={id}");
+            });
+            return Task.FromResult(new ActionResult(true, "", null, []) { Cancelled = true });
+        });
 
     private static List<RadialItem> ConvertItems(IReadOnlyList<ClassifiedFile> files)
     {

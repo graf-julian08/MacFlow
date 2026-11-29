@@ -46,6 +46,11 @@ internal static class Program
             Run("action_move_to", () => ActionTransfer(root, move: true));
             Run("action_float_and_drag_out", () => ActionFloat(root));
             Run("action_terminal", () => ActionTerminal(root));
+            Run("tool_crop", () => ToolCrop(root));
+            Run("tool_rotate", () => ToolRotate(root));
+            Run("tool_enhance", () => ToolEnhance(root));
+            Run("tool_metadata", () => ToolMetadata(root));
+            Run("tool_compress", () => ToolCompress(root));
             Run("process_alive_and_explorer_responsive", () =>
             {
                 Check(!process.HasExited, "WinFlow exited");
@@ -402,6 +407,124 @@ internal static class Program
             return $"{EventLog.Field(result, "title")}… started ({started[0].ProcessName})";
         }
         finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    // MARK: Tools (Ctrl) with popups
+
+    /// <summary>Ctrl-drag onto a tool; returns the panel window that opens.</summary>
+    private static AutomationElement OpenTool(string folder, string file, string tool, string panelTitle)
+    {
+        var window = Explorer.Open(folder);
+        try
+        {
+            var visible = StartDrag(Explorer.Item(window, file), Input.VK_CONTROL);
+            Check(visible.Contains("mode=Tools"), "tools menu expected: " + visible);
+            if (!Items(visible).Contains(tool))
+            {
+                MoveToItem(visible, "MORE");
+                visible = log.WaitFor("radial-visible", 3000) ?? throw new Exception("no second page");
+            }
+            MoveToItem(visible, tool);
+            log.Mark();
+            Input.LeftUp();
+            Input.KeyUp(Input.VK_CONTROL);
+            Check(log.WaitFor("panel-open", 5000) is not null, "panel did not open: " + string.Join(" / ", log.New()));
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+        var panel = Dialogs.WaitForWindowStartingWith(panelTitle);
+        Thread.Sleep(900);
+        return panel;
+    }
+
+    private static void SetValue(AutomationElement panel, string id, string value) =>
+        ((ValuePattern)Dialogs.ById(panel, id).GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
+
+    private static void SetRange(AutomationElement panel, string id, double value) =>
+        ((RangeValuePattern)Dialogs.ById(panel, id).GetCurrentPattern(RangeValuePattern.Pattern)).SetValue(value);
+
+    private static void Click(AutomationElement panel, string id) =>
+        ((InvokePattern)Dialogs.ById(panel, id).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+
+    private static string FinishTool(AutomationElement panel, string name)
+    {
+        Shot("panel-" + name);
+        log.Mark();
+        Click(panel, "primary");
+        var done = log.WaitFor("tool-", 20000) ?? throw new Exception("tool did not finish");
+        Check(done.Contains("tool-done"), done);
+        Thread.Sleep(400);
+        Shot("panel-" + name + "-done");
+        return EventLog.Field(done, "outputs");
+    }
+
+    private static string ToolCrop(string root)
+    {
+        var folder = NewFolder(root, "crop");
+        Files.WritePng(Path.Combine(folder, "zuschneiden.png"), 400, 300);
+        var panel = OpenTool(folder, "zuschneiden.png", "Crop", "Crop");
+        SetValue(panel, "crop.x", "50");
+        SetValue(panel, "crop.y", "40");
+        SetValue(panel, "crop.width", "200");
+        SetValue(panel, "crop.height", "120");
+        var output = FinishTool(panel, "crop");
+        var (format, w, h) = Files.Image(output);
+        Check(format == "png" && w == 200 && h == 120, $"crop result {format} {w}x{h}");
+        return "200×120 crop written";
+    }
+
+    private static string ToolRotate(string root)
+    {
+        var folder = NewFolder(root, "rotate");
+        Files.WritePng(Path.Combine(folder, "drehen.png"), 300, 120);
+        var panel = OpenTool(folder, "drehen.png", "Rotate", "Rotate");
+        Click(panel, "rotate.right");
+        Thread.Sleep(300);
+        var output = FinishTool(panel, "rotate");
+        var (_, w, h) = Files.Image(output);
+        Check((w, h) == (120, 300), $"rotated size {w}x{h}");
+        return "rotated 90° (300×120 → 120×300)";
+    }
+
+    private static string ToolEnhance(string root)
+    {
+        var folder = NewFolder(root, "enhance");
+        var source = Path.Combine(folder, "hell.png");
+        Files.WritePng(source, 200, 150);
+        var panel = OpenTool(folder, "hell.png", "Edit", "Enhance");
+        SetRange(panel, "enhance.brightness", 60);
+        Thread.Sleep(500);
+        var output = FinishTool(panel, "enhance");
+        Check(Files.MeanBrightness(output) > Files.MeanBrightness(source) + 5, "not brighter");
+        return "brightness +60 applied (measured)";
+    }
+
+    private static string ToolMetadata(string root)
+    {
+        var folder = NewFolder(root, "metadata");
+        var source = Path.Combine(folder, "foto mit exif.jpg");
+        Files.WriteJpegWithAuthor(source, 160, 120, "Alter Autor");
+        var panel = OpenTool(folder, "foto mit exif.jpg", "Metadata", "Metadata");
+        SetValue(panel, "metadata.Artist", "E2E Autorin");
+        var output = FinishTool(panel, "metadata");
+        var author = Files.JpegAuthor(output);
+        Check(author == "E2E Autorin", $"author '{author}'");
+        Check(Files.JpegAuthor(source) == "Alter Autor", "original changed");
+        return "author written (read back via WIC), original unchanged";
+    }
+
+    private static string ToolCompress(string root)
+    {
+        var folder = NewFolder(root, "compress");
+        var source = Path.Combine(folder, "gross.jpg");
+        Files.WriteNoiseJpeg(source, 900, 700);
+        var panel = OpenTool(folder, "gross.jpg", "Compress", "Compress");
+        SetRange(panel, "compress.quality", 35);
+        Thread.Sleep(900);
+        var output = FinishTool(panel, "compress");
+        var before = new FileInfo(source).Length;
+        var after = new FileInfo(output).Length;
+        Check(after < before, $"not smaller: {before} → {after}");
+        return $"{before / 1024} KB → {after / 1024} KB";
     }
 
     // MARK: Drag helpers
