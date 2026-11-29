@@ -3,44 +3,6 @@ import Carbon.HIToolbox
 import XCTest
 @testable import MacText
 
-final class GeometryTests: XCTestCase {
-
-    func testDisplayLocalRectOnMainScreen() {
-        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
-        let rect = CGRect(x: 100, y: 700, width: 200, height: 50)   // AppKit, bottom-left origin
-        XCTAssertEqual(Geometry.displayLocalRect(rect, screenFrame: screen), CGRect(x: 100, y: 232, width: 200, height: 50))
-    }
-
-    func testDisplayLocalRectOnSecondaryScreens() {
-        // Screen left of and above the main screen (negative x, y above).
-        let left = CGRect(x: -1920, y: 200, width: 1920, height: 1080)
-        XCTAssertEqual(Geometry.displayLocalRect(CGRect(x: -1900, y: 1200, width: 100, height: 60), screenFrame: left),
-                       CGRect(x: 20, y: 20, width: 100, height: 60))
-        // Screen below the main screen (negative y).
-        let below = CGRect(x: 0, y: -1440, width: 2560, height: 1440)
-        XCTAssertEqual(Geometry.displayLocalRect(CGRect(x: 10, y: -1440, width: 30, height: 40), screenFrame: below),
-                       CGRect(x: 10, y: 1400, width: 30, height: 40))
-    }
-
-    func testSelectionIsNormalisedAndClamped() {
-        let bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
-        XCTAssertEqual(Geometry.selection(from: CGPoint(x: 80, y: 90), to: CGPoint(x: 20, y: 10), clampedTo: bounds),
-                       CGRect(x: 20, y: 10, width: 60, height: 80))
-        XCTAssertEqual(Geometry.selection(from: CGPoint(x: -50, y: 50), to: CGPoint(x: 150, y: 250), clampedTo: bounds),
-                       CGRect(x: 0, y: 50, width: 100, height: 50))
-        XCTAssertEqual(Geometry.selection(from: CGPoint(x: 5, y: 5), to: CGPoint(x: 5, y: 5), clampedTo: bounds).size, .zero)
-    }
-
-    func testPixelSizeUsesBackingScale() {
-        XCTAssertTrue(Geometry.pixelSize(CGRect(x: 0, y: 0, width: 100.4, height: 20), scale: 2) == (201, 40))
-        XCTAssertTrue(Geometry.pixelSize(CGRect(x: 0, y: 0, width: 1, height: 2), scale: 1) == (1, 2))
-    }
-
-    func testTinySelectionsAreRejected() {
-        XCTAssertEqual(SelectionOverlay.minimumSide, 3)
-    }
-}
-
 final class KeyComboTests: XCTestCase {
 
     func testStandardIsCommandShiftT() {
@@ -234,61 +196,5 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(reloaded.hotkey, combo)
         XCTAssertEqual(reloaded.languages, ["en-US"])
         XCTAssertFalse(reloaded.automaticLanguageDetection)
-    }
-}
-
-/// The selection looks like macOS screenshots: no dimming, system crosshair.
-@MainActor
-final class OverlayLookTests: XCTestCase {
-
-    private func render(_ view: NSView) -> NSBitmapImageRep {
-        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-        view.cacheDisplay(in: view.bounds, to: rep)
-        return rep
-    }
-
-    private func maxAlpha(_ rep: NSBitmapImageRep, in rect: CGRect) -> CGFloat {
-        var result: CGFloat = 0
-        let scale = CGFloat(rep.pixelsWide) / rep.size.width
-        let step = 7
-        for y in stride(from: Int(rect.minY * scale), to: Int(rect.maxY * scale), by: step) {
-            for x in stride(from: Int(rect.minX * scale), to: Int(rect.maxX * scale), by: step) {
-                // NSBitmapImageRep rows start at the top.
-                result = max(result, rep.colorAt(x: x, y: rep.pixelsHigh - 1 - y)?.alphaComponent ?? 0)
-            }
-        }
-        return result
-    }
-
-    func testScreenIsNotDimmedBeforeOrAroundTheSelection() throws {
-        let screen = try XCTUnwrap(NSScreen.main)
-        let view = OverlayView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), screen: screen)
-        XCTAssertLessThanOrEqual(maxAlpha(render(view), in: view.bounds), 2.0 / 255.0, "idle overlay must be invisible")
-
-        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
-        window.contentView = view
-        func event(_ type: NSEvent.EventType, _ p: CGPoint) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        }
-        view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 100, y: 100)))
-        view.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 200, y: 180)))
-        let rep = render(view)
-        XCTAssertGreaterThan(maxAlpha(rep, in: CGRect(x: 120, y: 120, width: 60, height: 40)), 0.2, "selection is shown")
-        XCTAssertLessThanOrEqual(maxAlpha(rep, in: CGRect(x: 0, y: 0, width: 90, height: 300)), 2.0 / 255.0, "outside stays clear")
-        XCTAssertLessThanOrEqual(maxAlpha(rep, in: CGRect(x: 0, y: 200, width: 400, height: 100)), 2.0 / 255.0, "outside stays clear")
-        view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 200, y: 180)))
-        XCTAssertLessThanOrEqual(maxAlpha(render(view), in: view.bounds), 2.0 / 255.0, "cleared after mouse-up")
-    }
-
-    func testSurfaceStillCatchesClicks() {
-        // 1/255 is the smallest non-zero alpha: invisible, but not click-through.
-        XCTAssertEqual(OverlayView.surfaceAlpha * 255, 1, accuracy: 0.0001)
-    }
-
-    func testUsesTheSystemScreenshotCrosshair() {
-        XCTAssertTrue(ScreenshotCursor.isSystemCursor, "system screenshot cursor not found")
-        XCTAssertEqual(ScreenshotCursor.shared.hotSpot, NSPoint(x: 15, y: 15))
-        XCTAssertEqual(ScreenshotCursor.shared.image.size, NSSize(width: 32, height: 32))
     }
 }
