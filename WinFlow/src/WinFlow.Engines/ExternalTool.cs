@@ -1,0 +1,95 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace WinFlow.Engines;
+
+/// <summary>
+/// Bundled command-line engines (7-Zip, FFmpeg). WinFlow looks in its own
+/// "tools" folder first and only then on PATH. Arguments are passed as a
+/// list — never through a shell — so file names cannot inject commands.
+/// </summary>
+public static class ExternalTool
+{
+    private static readonly Dictionary<string, string?> Cache = [];
+
+    public static string? Find(string name)
+    {
+        lock (Cache)
+        {
+            if (Cache.TryGetValue(name, out var cached)) return cached;
+            var exe = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".exe" : name;
+            var candidates = new[]
+            {
+                Path.Combine(AppContext.BaseDirectory, "tools", name, exe),
+                Path.Combine(AppContext.BaseDirectory, "tools", exe),
+            }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Select(dir => Path.Combine(dir, exe)));
+            var found = candidates.FirstOrDefault(File.Exists);
+            Cache[name] = found;
+            return found;
+        }
+    }
+
+    public sealed record Result(int ExitCode, string Output, string Error);
+
+    /// <summary>Runs a tool; kills it when cancelled. Output is captured, not shown.</summary>
+    public static async Task<Result> RunAsync(string tool, IEnumerable<string> arguments, CancellationToken cancellation,
+                                              Action<string>? onErrorLine = null, string? workingDirectory = null)
+    {
+        var psi = new ProcessStartInfo(tool)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = workingDirectory ?? Path.GetTempPath(),
+        };
+        foreach (var a in arguments) psi.ArgumentList.Add(a);
+        using var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        var output = new StringBuilder();
+        var error = new StringBuilder();
+        process.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is null) return;
+            lock (error) error.AppendLine(e.Data);
+            onErrorLine?.Invoke(e.Data);
+        };
+        process.Start();
+        process.StandardInput.Close();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        try
+        {
+            await process.WaitForExitAsync(cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw;
+        }
+        process.WaitForExit();   // flush redirected output
+        return new Result(process.ExitCode, output.ToString(), error.ToString());
+    }
+
+    /// <summary>First line of "tool --version"-style output, for the Engines page.</summary>
+    public static string? Version(string name, params string[] arguments)
+    {
+        var path = Find(name);
+        if (path is null) return null;
+        try
+        {
+            var r = RunAsync(path, arguments, CancellationToken.None).GetAwaiter().GetResult();
+            var text = (r.Output + r.Error).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return text.FirstOrDefault(l => l.Length > 0);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
+        {
+            return null;
+        }
+    }
+}

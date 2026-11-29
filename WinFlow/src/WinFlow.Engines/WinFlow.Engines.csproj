@@ -7,6 +7,13 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="ExcelDataReader" Version="3.9.0" />
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WinFlow.Engines.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\WinFlow.Core\WinFlow.Core.csproj" />

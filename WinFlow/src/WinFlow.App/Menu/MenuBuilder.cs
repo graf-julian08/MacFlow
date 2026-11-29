@@ -17,6 +17,9 @@ internal static class MenuBuilder
     {
         var catalog = new ConversionCatalog();
         catalog.Register(new ImageEngine());
+        catalog.Register(new DataEngine());
+        catalog.Register(new SubtitleEngine());
+        catalog.Register(new ArchiveEngine());
         return catalog;
     }
 

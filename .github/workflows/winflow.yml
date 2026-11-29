@@ -25,6 +25,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Tools for tests (7-Zip and FFmpeg from the runner image)
+        run: |
+          "C:\Program Files\7-Zip" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          7z i | Select-Object -First 2
       - name: Build (warnings are errors)
         run: dotnet build WinFlow.slnx -c Release
       - name: Unit tests
