@@ -1,0 +1,26 @@
+{
+  "comment": "Bundled command-line engines. Versions and SHA-256 are pinned; fetch-tools.ps1 refuses anything else.",
+  "tools": [
+    {
+      "name": "ffmpeg",
+      "version": "9.1",
+      "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+      "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+      "licence": "GPL-3.0 (separate program)"
+    },
+    {
+      "name": "qpdf",
+      "version": "12.4.2",
+      "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-msvc64.zip",
+      "sha256": "db87077e683630c1217e0e8f9a20a9749d952ab676e881c3689187763a5de25d",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "7za",
+      "version": "26.06",
+      "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z",
+      "sha256": "396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104",
+      "licence": "LGPL-2.1 + BSD-3-Clause"
+    }
+  ]
+}

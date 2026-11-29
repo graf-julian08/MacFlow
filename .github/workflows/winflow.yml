@@ -7,6 +7,8 @@ on:
     paths:
       - 'WinFlow/**'
       - '.github/workflows/winflow.yml'
+    tags:
+      - 'winflow-v*'
   workflow_dispatch:
 
 permissions:
@@ -38,7 +40,10 @@ jobs:
       - name: Unit tests
         run: dotnet test tests/WinFlow.Core.Tests -c Release --no-build --logger "console;verbosity=normal"
       - name: Engine tests (every conversion route, content checked)
-        run: dotnet test tests/WinFlow.Engines.Tests -c Release --no-build --logger "console;verbosity=normal" --logger "trx;LogFileName=engines.trx" --results-directory "${{ runner.temp }}/e2e"
+        run: |
+          $env:WINFLOW_MATRIX_OUT = Join-Path $env:RUNNER_TEMP 'e2e\conversion-matrix.md'
+          New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'e2e') | Out-Null
+          dotnet test tests/WinFlow.Engines.Tests -c Release --no-build --logger "console;verbosity=normal" --logger "trx;LogFileName=engines.trx" --results-directory "${{ runner.temp }}/e2e"
       - name: End-to-end tests with the real Explorer
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'e2e'
@@ -49,3 +54,79 @@ jobs:
         with:
           name: e2e
           path: ${{ runner.temp }}/e2e
+
+  package:
+    needs: build-and-test
+    runs-on: windows-2025
+    timeout-minutes: 50
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: WinFlow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Version
+        run: |
+          $v = if ($env:GITHUB_REF -like 'refs/tags/winflow-v*') { $env:GITHUB_REF_NAME.Substring(9) } else { '1.0.0' }
+          "WINFLOW_VERSION=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Publish (self-contained, win-x64)
+        run: dotnet publish src/WinFlow.App -c Release -r win-x64 --self-contained true -p:Version=$env:WINFLOW_VERSION -o artifacts/publish
+      - name: Bundle engines (pinned versions, SHA-256 checked)
+        run: |
+          "C:\Program Files\7-Zip" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          $env:PATH = "C:\Program Files\7-Zip;$env:PATH"
+          ./packaging/fetch-tools.ps1 -Out artifacts/publish
+      - name: Installer and portable ZIP
+        run: |
+          choco install innosetup -y --no-progress | Select-Object -Last 2
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/WinFlow.iss
+          if ($LASTEXITCODE) { throw "ISCC failed" }
+          Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/WinFlow-$env:WINFLOW_VERSION-portable-x64.zip"
+          Get-ChildItem artifacts -File | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name } | Out-File -Encoding ascii artifacts/SHA256SUMS.txt
+          Get-Content artifacts/SHA256SUMS.txt
+      - name: Install silently (per user, no admin) and test the installed app
+        run: |
+          $setup = Get-ChildItem artifacts -Filter 'WinFlow-Setup-*.exe' | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER' -Wait
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\WinFlow\WinFlow.exe'
+          if (-not (Test-Path $installed)) { throw "not installed" }
+          # Only the bundled engines: remove other FFmpeg/qpdf/7-Zip from PATH.
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'chocolatey|7-Zip|qpdf|ffmpeg' }) -join ';'
+          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { throw "FFmpeg still on PATH" }
+          dotnet build tests/WinFlow.E2E -c Release
+          $out = Join-Path $env:RUNNER_TEMP 'e2e-installed'
+          ./tests/WinFlow.E2E/bin/Release/net10.0-windows/WinFlow.E2E.exe --app $installed --out $out
+      - name: Uninstall cleanly
+        run: |
+          $uninstaller = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs\WinFlow') -Filter 'unins*.exe' | Select-Object -First 1
+          Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 3
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\WinFlow\WinFlow.exe')) { throw "uninstall left the app behind" }
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+          if ($run.WinFlow) { throw "autostart entry left behind" }
+          "uninstalled cleanly"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: winflow-release
+          path: |
+            WinFlow/artifacts/*.exe
+            WinFlow/artifacts/*.zip
+            WinFlow/artifacts/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-installed
+          path: ${{ runner.temp }}/e2e-installed
+      - name: GitHub release (tags only)
+        if: startsWith(github.ref, 'refs/tags/winflow-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME artifacts/WinFlow-Setup-*.exe artifacts/WinFlow-*-portable-x64.zip artifacts/SHA256SUMS.txt `
+            --title "WinFlow $env:WINFLOW_VERSION" --notes-file docs/RELEASE_NOTES.md --latest=false
