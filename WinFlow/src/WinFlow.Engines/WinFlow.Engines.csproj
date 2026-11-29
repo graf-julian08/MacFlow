@@ -11,6 +11,8 @@
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="SharpCompress" Version="0.50.12" />
+    <PackageReference Include="PDFtoImage" Version="5.4.0" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="WinFlow.Engines.Tests" />

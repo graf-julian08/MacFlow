@@ -21,6 +21,7 @@ internal static class MenuBuilder
         catalog.Register(new SubtitleEngine());
         catalog.Register(new ArchiveEngine());
         catalog.Register(new MediaEngine());
+        catalog.Register(new PdfEngine());
         return catalog;
     }
 
