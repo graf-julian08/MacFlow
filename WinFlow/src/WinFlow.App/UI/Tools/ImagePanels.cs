@@ -123,7 +123,8 @@ internal sealed class EnhancePanel(ClassifiedFile file) : ToolPanel("Enhance", "
         original = PreviewCopy(File.Path, 1000);
         preview.Background = Checkerboard();
         preview.Image.Source = ToBitmap(original);
-        var panel = new StackPanel { Width = 260, Margin = new Thickness(16, 0, 0, 0) };
+        // Right margin keeps the values clear of the scroll bar.
+        var panel = new StackPanel { Width = 250, Margin = new Thickness(16, 0, 18, 0) };
         foreach (var (key, label, min, max, step) in Controls)
         {
             var value = new TextBlock { Width = 44, TextAlignment = TextAlignment.Right, FontSize = 12, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
@@ -137,7 +138,7 @@ internal sealed class EnhancePanel(ClassifiedFile file) : ToolPanel("Enhance", "
             slider.MouseDoubleClick += (_, _) => slider.Value = 0;
             value.Text = "0";
             sliders[key] = slider;
-            var head = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+            var head = new DockPanel { Margin = new Thickness(0, 2, 0, 0) };
             DockPanel.SetDock(value, Dock.Right);
             head.Children.Add(value);
             head.Children.Add(new TextBlock { Text = label, FontSize = 12.5 });

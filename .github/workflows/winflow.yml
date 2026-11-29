@@ -29,7 +29,9 @@ jobs:
         run: |
           "C:\Program Files\7-Zip" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           7z i | Select-Object -First 2
-          choco install ffmpeg -y --no-progress | Select-Object -Last 3
+          choco install ffmpeg qpdf -y --no-progress | Select-Object -Last 3
+          $qpdf = Get-ChildItem "C:\Program Files\qpdf*\bin" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($qpdf) { $qpdf.FullName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH }
           ffmpeg -hide_banner -version | Select-Object -First 1
       - name: Build (warnings are errors)
         run: dotnet build WinFlow.slnx -c Release

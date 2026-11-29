@@ -51,6 +51,7 @@ internal static class Program
             Run("tool_enhance", () => ToolEnhance(root));
             Run("tool_metadata", () => ToolMetadata(root));
             Run("tool_compress", () => ToolCompress(root));
+            Run("tool_volume_options_panel", () => ToolVolume(root));
             Run("process_alive_and_explorer_responsive", () =>
             {
                 Check(!process.HasExited, "WinFlow exited");
@@ -525,6 +526,20 @@ internal static class Program
         var after = new FileInfo(output).Length;
         Check(after < before, $"not smaller: {before} → {after}");
         return $"{before / 1024} KB → {after / 1024} KB";
+    }
+
+    private static string ToolVolume(string root)
+    {
+        var folder = NewFolder(root, "volume");
+        var source = Path.Combine(folder, "leise.wav");
+        Files.WriteSineWav(source, seconds: 2, amplitude: 0.1);
+        var panel = OpenTool(folder, "leise.wav", "Volume", "Volume");
+        SetRange(panel, "audio.volume", 6);
+        var output = FinishTool(panel, "volume");
+        var before = Files.WavPeak(source);
+        var after = Files.WavPeak(output);
+        Check(after > before * 1.8 && after < before * 2.2, $"peak {before:0.000} → {after:0.000}");
+        return $"+6 dB measured (peak {before:0.000} → {after:0.000})";
     }
 
     // MARK: Drag helpers

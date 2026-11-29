@@ -257,6 +257,33 @@ internal static class Files
         return frame.Metadata is BitmapMetadata m && m.Author is { Count: > 0 } a ? a[0] : null;
     }
 
+    /// <summary>16-bit stereo PCM WAV with a 440 Hz tone.</summary>
+    public static void WriteSineWav(string path, double seconds, double amplitude)
+    {
+        const int rate = 44100;
+        var frames = (int)(rate * seconds);
+        using var writer = new BinaryWriter(File.Create(path));
+        writer.Write("RIFF"u8); writer.Write(36 + frames * 4); writer.Write("WAVE"u8);
+        writer.Write("fmt "u8); writer.Write(16); writer.Write((short)1); writer.Write((short)2); writer.Write(rate); writer.Write(rate * 4); writer.Write((short)4); writer.Write((short)16);
+        writer.Write("data"u8); writer.Write(frames * 4);
+        for (var i = 0; i < frames; i++)
+        {
+            var sample = (short)(Math.Sin(2 * Math.PI * 440 * i / rate) * amplitude * short.MaxValue);
+            writer.Write(sample); writer.Write(sample);
+        }
+    }
+
+    /// <summary>Peak of a 16-bit PCM WAV (0…1).</summary>
+    public static double WavPeak(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var data = 12;
+        while (data + 8 < bytes.Length && System.Text.Encoding.ASCII.GetString(bytes, data, 4) != "data") data += 8 + BitConverter.ToInt32(bytes, data + 4);
+        var peak = 0;
+        for (var i = data + 8; i + 1 < bytes.Length; i += 2) peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(bytes, i)));
+        return peak / (double)short.MaxValue;
+    }
+
     public static void WriteNoiseJpeg(string path, int width, int height)
     {
         var random = new Random(7);
