@@ -1,0 +1,343 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Windows.Automation;
+
+namespace WinFlow.E2E;
+
+/// <summary>
+/// End-to-end tests with the real Windows Explorer: real files, real OLE
+/// drag & drop started by real (SendInput) mouse and keyboard input.
+/// Usage: WinFlow.E2E --app path\to\WinFlow.exe --out artifacts-folder
+/// </summary>
+internal static class Program
+{
+    private static EventLog log = null!;
+    private static string outDir = "";
+    private static readonly List<(string Name, bool Pass, string Detail)> Results = [];
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        Input.SetProcessDpiAwarenessContext(new IntPtr(-4));   // per-monitor v2: physical pixels everywhere
+        var app = Arg(args, "--app") ?? throw new ArgumentException("--app missing");
+        outDir = Arg(args, "--out") ?? Path.Combine(Path.GetTempPath(), "winflow-e2e-out");
+        Directory.CreateDirectory(outDir);
+        var root = Path.Combine(Path.GetTempPath(), "WinFlow E2E Ü " + DateTime.Now.ToString("HHmmss"));
+        Directory.CreateDirectory(root);
+        log = new EventLog(Path.Combine(outDir, "events.log"));
+
+        var psi = new ProcessStartInfo(app) { UseShellExecute = false };
+        psi.Environment["WINFLOW_TEST_LOG"] = log.Path;
+        using var process = Process.Start(psi)!;
+        try
+        {
+            if (log.WaitFor("ready", 20000) is null) throw new TimeoutException("WinFlow did not start.");
+            Run("convert_png_to_jpg", () => ConvertSingle(root));
+            Run("drop_on_center_cancels", () => DropAndExpectNoChange(root, "center", "drop-cancel"));
+            Run("drop_outside_does_nothing", () => DropAndExpectNoChange(root, "outside", "drop-outside"));
+            Run("escape_cancels_drag", () => DropAndExpectNoChange(root, "escape", "drag-ended-without-drop"));
+            Run("drag_without_modifier_shows_nothing", () => NoModifier(root));
+            Run("mode_switch_and_copy_path", () => ModeSwitchCopyPath(root));
+            Run("two_files_to_bmp", () => TwoFiles(root));
+            Run("process_alive_and_explorer_responsive", () =>
+            {
+                Check(!process.HasExited, "WinFlow exited");
+                var folder = NewFolder(root, "final");
+                Files.WritePng(Path.Combine(folder, "probe.png"), 40, 40);
+                Check(Explorer.Responsive(folder, "probe.png"), "Explorer did not respond");
+                return "WinFlow running, Explorer responsive";
+            });
+        }
+        catch (Exception e)
+        {
+            Results.Add(("harness", false, e.ToString()));
+        }
+        finally
+        {
+            ReleaseAll();
+            if (!process.HasExited) process.Kill();
+        }
+
+        var report = new StringBuilder("WinFlow end-to-end tests (real Windows Explorer)\n\n");
+        foreach (var (name, pass, detail) in Results) report.AppendLine($"{(pass ? "PASS" : "FAIL")}  {name}  {detail}");
+        report.AppendLine().AppendLine("Event log:").AppendLine(string.Join('\n', log.Lines()));
+        File.WriteAllText(Path.Combine(outDir, "e2e-report.txt"), report.ToString());
+        Console.WriteLine(report);
+        return Results.All(r => r.Pass) && Results.Count > 0 ? 0 : 1;
+    }
+
+    // MARK: Scenarios
+
+    private static string ConvertSingle(string root)
+    {
+        var folder = NewFolder(root, "convert");
+        var source = Path.Combine(folder, "Grüße Foto 1.png");
+        Files.WritePng(source, 320, 200);
+        var hash = Files.Hash(source);
+        var window = Explorer.Open(folder);
+        try
+        {
+            var visible = StartDrag(Explorer.Item(window, "Grüße Foto 1.png"), Input.VK_SHIFT);
+            Check(visible.Contains("mode=Convert"), "convert menu expected: " + visible);
+            Check(Items(visible).Contains("JPG"), "JPG missing: " + visible);
+            Check(!Items(visible).Contains("PNG"), "own format must not be offered: " + visible);
+            MoveToItem(visible, "JPG");
+            Shot("convert-hover");
+            log.Mark();
+            Input.LeftUp();
+            Input.KeyUp(Input.VK_SHIFT);
+            var result = log.WaitFor("result", 15000) ?? throw new Exception("no result logged");
+            Check(result.Contains("success=True"), result);
+            var jpg = Path.Combine(folder, "Grüße Foto 1.jpg");
+            Check(File.Exists(jpg), "result file missing");
+            var (format, w, h) = Files.Image(jpg);
+            Check(format == "jpg" && w == 320 && h == 200, $"wrong content: {format} {w}x{h}");
+            Check(File.Exists(source) && Files.Hash(source) == hash, "original changed or moved");
+            Check(Directory.GetFiles(folder).Length == 2, "unexpected files: " + string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName)));
+            Shot("convert-done");
+            return $"JPEG {w}x{h} written, original unchanged";
+        }
+        finally { Explorer.Close(window); }
+    }
+
+    private static string DropAndExpectNoChange(string root, string how, string expectedEvent)
+    {
+        var folder = NewFolder(root, how);
+        var source = Path.Combine(folder, "keep.png");
+        Files.WritePng(source, 100, 80);
+        var hash = Files.Hash(source);
+        var window = Explorer.Open(folder);
+        try
+        {
+            var visible = StartDrag(Explorer.Item(window, "keep.png"), Input.VK_SHIFT);
+            var (cx, cy, _) = Geometry(visible);
+            log.Mark();
+            switch (how)
+            {
+                case "center":
+                    Input.Glide(cx, cy);
+                    Thread.Sleep(300);
+                    Input.LeftUp();
+                    break;
+                case "outside":
+                    // Far from the wheel but still over the Explorer window: Explorer
+                    // would move the file here (Shift) if WinFlow did not catch it.
+                    var rect = window.Current.BoundingRectangle;
+                    var tx = cx > rect.Left + rect.Width / 2 ? (int)rect.Left + 40 : (int)rect.Right - 40;
+                    Input.Glide(tx, (int)rect.Bottom - 40, 16);
+                    Thread.Sleep(300);
+                    Shot("outside-before-release");
+                    Input.LeftUp();
+                    break;
+                default:
+                    Input.KeyDown(Input.VK_ESCAPE);
+                    Input.KeyUp(Input.VK_ESCAPE);
+                    Thread.Sleep(300);
+                    Input.LeftUp();
+                    break;
+            }
+            Input.KeyUp(Input.VK_SHIFT);
+            var ev = log.WaitFor(expectedEvent, 4000);
+            Thread.Sleep(800);
+            Check(ev is not null, $"expected '{expectedEvent}', got: {string.Join(" / ", log.New())}");
+            Check(!log.New().Any(l => l.Contains("result")), "an action ran");
+            Check(File.Exists(source) && Files.Hash(source) == hash, "original changed or moved");
+            Check(Directory.GetFiles(folder).Length == 1, "unexpected files: " + string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName)));
+            return $"'{expectedEvent}', folder unchanged";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    private static string NoModifier(string root)
+    {
+        var folder = NewFolder(root, "plain");
+        var source = Path.Combine(folder, "plain.png");
+        Files.WritePng(source, 50, 50);
+        var window = Explorer.Open(folder);
+        try
+        {
+            var p = Explorer.Center(Explorer.Item(window, "plain.png"));
+            log.Mark();
+            Input.Glide((int)p.X, (int)p.Y);
+            Thread.Sleep(200);
+            Input.LeftDown();
+            Input.Glide((int)p.X + 60, (int)p.Y + 90, 14);
+            Thread.Sleep(400);
+            Input.LeftUp();
+            Thread.Sleep(800);
+            Check(!log.New().Any(l => l.Contains("probe") || l.Contains("radial-visible")), "menu opened without modifier");
+            Check(File.Exists(source), "file vanished");
+            return "no menu, Explorer behaved normally";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    private static string ModeSwitchCopyPath(string root)
+    {
+        var folder = NewFolder(root, "modes");
+        var source = Path.Combine(folder, "path test.png");
+        Files.WritePng(source, 60, 60);
+        var window = Explorer.Open(folder);
+        try
+        {
+            var visible = StartDrag(Explorer.Item(window, "path test.png"), Input.VK_SHIFT);
+            Check(visible.Contains("mode=Convert"), visible);
+            log.Mark();
+            Input.KeyDown(Input.VK_MENU);                 // Alt → Actions
+            Input.Glide(Input2.Cursor().X + 4, Input2.Cursor().Y + 3, 3);
+            var actions = log.WaitFor("radial-visible mode=Actions", 3000) ?? throw new Exception("no switch to Actions: " + string.Join(" / ", log.New()));
+            Check(Items(actions).Contains("Copy Path"), actions);
+            MoveToItem(actions, "Copy Path");
+            Shot("actions-hover");
+            log.Mark();
+            Input.LeftUp();
+            Input.KeyUp(Input.VK_MENU);
+            Input.KeyUp(Input.VK_SHIFT);
+            var result = log.WaitFor("result", 8000) ?? throw new Exception("no result");
+            Check(result.Contains("success=True"), result);
+            var text = System.Windows.Clipboard.GetText();
+            Check(text == source, $"clipboard: '{text}'");
+            // Alt released alone may focus a menu bar: dismiss it.
+            Input.KeyDown(Input.VK_ESCAPE);
+            Input.KeyUp(Input.VK_ESCAPE);
+            return "Convert → Actions switch, path on the clipboard";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    private static string TwoFiles(string root)
+    {
+        var folder = NewFolder(root, "two");
+        var a = Path.Combine(folder, "a one.png");
+        var b = Path.Combine(folder, "b two.png");
+        Files.WritePng(a, 64, 48);
+        Files.WritePng(b, 48, 64);
+        var window = Explorer.Open(folder);
+        try
+        {
+            var itemA = Explorer.Item(window, "a one.png");
+            var itemB = Explorer.Item(window, "b two.png");
+            ((SelectionItemPattern)itemA.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            ((SelectionItemPattern)itemB.GetCurrentPattern(SelectionItemPattern.Pattern)).AddToSelection();
+            Thread.Sleep(400);
+            var visible = StartDrag(itemB, Input.VK_SHIFT);
+            Check(EventLog.Field(visible, "files") == "2", "expected 2 files: " + visible);
+            MoveToItem(visible, "BMP");
+            log.Mark();
+            Input.LeftUp();
+            Input.KeyUp(Input.VK_SHIFT);
+            var result = log.WaitFor("result", 15000) ?? throw new Exception("no result");
+            Check(result.Contains("success=True"), result);
+            var outA = Files.Image(Path.Combine(folder, "a one.bmp"));
+            var outB = Files.Image(Path.Combine(folder, "b two.bmp"));
+            Check(outA == ("bmp", 64, 48) && outB == ("bmp", 48, 64), $"wrong outputs {outA} {outB}");
+            return "two BMP files with the right sizes";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    // MARK: Drag helpers
+
+    /// <summary>Presses on the item, starts Explorer's drag, holds the modifier; returns the radial-visible event.</summary>
+    private static string StartDrag(AutomationElement item, ushort modifier)
+    {
+        var p = Explorer.Center(item);
+        log.Mark();
+        Input.Glide((int)p.X, (int)p.Y, 8);
+        Thread.Sleep(250);
+        Input.LeftDown();
+        Thread.Sleep(150);
+        Input.Glide((int)p.X + 14, (int)p.Y + 10, 6, 30);   // Explorer starts its OLE drag
+        Input.KeyDown(modifier);
+        Thread.Sleep(150);
+        Input.Glide((int)p.X + 70, (int)p.Y + 50, 12, 25);
+        Input.Glide((int)p.X + 78, (int)p.Y + 56, 4, 40);   // moves over WinFlow's drop target
+        var visible = log.WaitFor("radial-visible", 6000);
+        if (visible is null)
+        {
+            Shot("no-radial");
+            throw new Exception("radial menu did not appear; log: " + string.Join(" / ", log.New()));
+        }
+        Thread.Sleep(350);   // opening animation
+        Shot("radial-open");
+        return visible;
+    }
+
+    private static (int X, int Y, double Scale) Geometry(string visible)
+    {
+        var center = EventLog.Field(visible, "center").Split(',');
+        return (int.Parse(center[0]), int.Parse(center[1]), double.Parse(EventLog.Field(visible, "scale"), System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private static List<string> Items(string visible) => EventLog.Field(visible, "items").Split('|').ToList();
+
+    private static void MoveToItem(string visible, string label)
+    {
+        var items = Items(visible);
+        var index = items.IndexOf(label);
+        Check(index >= 0, $"'{label}' not in {string.Join(",", items)}");
+        var (cx, cy, scale) = Geometry(visible);
+        var outer = double.Parse(EventLog.Field(visible, "outer"), System.Globalization.CultureInfo.InvariantCulture);
+        var inner = double.Parse(EventLog.Field(visible, "inner"), System.Globalization.CultureInfo.InvariantCulture);
+        var angle = index * 2 * Math.PI / items.Count;
+        var r = (inner + outer) / 2 * scale;
+        Input.Glide((int)Math.Round(cx + r * Math.Sin(angle)), (int)Math.Round(cy - r * Math.Cos(angle)), 14, 25);
+        Thread.Sleep(350);
+    }
+
+    // MARK: Utilities
+
+    private static void Run(string name, Func<string> scenario)
+    {
+        try
+        {
+            Results.Add((name, true, scenario()));
+        }
+        catch (Exception e)
+        {
+            Shot("fail-" + name);
+            Results.Add((name, false, e.Message));
+        }
+        finally
+        {
+            ReleaseAll();
+            Thread.Sleep(600);
+        }
+    }
+
+    private static void ReleaseAll()
+    {
+        foreach (var vk in new[] { Input.VK_SHIFT, Input.VK_CONTROL, Input.VK_MENU }) Input.KeyUp(vk);
+        Input.LeftUp();
+    }
+
+    private static string NewFolder(string root, string name)
+    {
+        var folder = Path.Combine(root, name);
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
+
+    private static int shot;
+    private static void Shot(string name)
+    {
+        try { Files.Screenshot(Path.Combine(outDir, $"{++shot:00}-{name}.png")); } catch (Exception) { }
+    }
+
+    private static string? Arg(string[] args, string name)
+    {
+        var i = Array.IndexOf(args, name);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+    }
+}
+
+internal static class Input2
+{
+    public static Input.POINT Cursor() { Input.GetCursorPos(out var p); return p; }
+}

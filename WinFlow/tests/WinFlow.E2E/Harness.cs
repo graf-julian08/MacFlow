@@ -1,0 +1,177 @@
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace WinFlow.E2E;
+
+/// <summary>The WinFlow event log written while WINFLOW_TEST_LOG is set.</summary>
+internal sealed class EventLog(string path)
+{
+    private int consumed;
+
+    public string Path => path;
+
+    public IReadOnlyList<string> Lines()
+    {
+        if (!File.Exists(path)) return [];
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    /// <summary>Marks everything logged so far as seen.</summary>
+    public void Mark() => consumed = Lines().Count;
+
+    public IReadOnlyList<string> New() => Lines().Skip(consumed).ToList();
+
+    /// <summary>Waits for a new line containing <paramref name="token"/>.</summary>
+    public string? WaitFor(string token, int timeoutMs = 8000)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < timeoutMs)
+        {
+            var line = New().FirstOrDefault(l => l.Contains(token, StringComparison.Ordinal));
+            if (line is not null) return line;
+            Thread.Sleep(50);
+        }
+        return null;
+    }
+
+    public static string Field(string line, string name)
+    {
+        var match = Regex.Match(line, $@"(?:^|\s){Regex.Escape(name)}=(\S+)");
+        return match.Success ? match.Groups[1].Value : "";
+    }
+}
+
+/// <summary>Explorer windows driven through UI Automation.</summary>
+internal static class Explorer
+{
+    public static AutomationElement Open(string folder)
+    {
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        var name = System.IO.Path.GetFileName(folder);
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 20000)
+        {
+            var window = AutomationElement.RootElement.FindFirst(TreeScope.Children,
+                new AndCondition(new PropertyCondition(AutomationElement.ClassNameProperty, "CabinetWClass"),
+                                 new PropertyCondition(AutomationElement.NameProperty, name)));
+            if (window is not null)
+            {
+                if (window.TryGetCurrentPattern(WindowPattern.Pattern, out var p))
+                    ((WindowPattern)p).SetWindowVisualState(WindowVisualState.Normal);
+                Thread.Sleep(800);
+                return window;
+            }
+            Thread.Sleep(200);
+        }
+        throw new TimeoutException($"Explorer window '{name}' did not appear.");
+    }
+
+    /// <summary>A file item by name (with or without the hidden extension).</summary>
+    public static AutomationElement Item(AutomationElement window, string fileName)
+    {
+        var stem = System.IO.Path.GetFileNameWithoutExtension(fileName);
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 10000)
+        {
+            var items = window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+            foreach (AutomationElement item in items)
+            {
+                var n = item.Current.Name;
+                if (n == fileName || n == stem) return item;
+            }
+            Thread.Sleep(200);
+        }
+        throw new TimeoutException($"Item '{fileName}' not found in Explorer.");
+    }
+
+    public static System.Windows.Point Center(AutomationElement element)
+    {
+        var r = element.Current.BoundingRectangle;
+        // Grab the item near its icon/name, not the empty right part of the row.
+        return new System.Windows.Point(r.Left + Math.Min(60, r.Width / 2), r.Top + r.Height / 2);
+    }
+
+    public static void Close(AutomationElement window)
+    {
+        try
+        {
+            if (window.TryGetCurrentPattern(WindowPattern.Pattern, out var p)) ((WindowPattern)p).Close();
+        }
+        catch (ElementNotAvailableException) { }
+    }
+
+    /// <summary>Explorer still answers: its window and items are reachable.</summary>
+    public static bool Responsive(string folder, string fileName)
+    {
+        try
+        {
+            var w = Open(folder);
+            Item(w, fileName);
+            Close(w);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+}
+
+internal static class Files
+{
+    public static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+
+    /// <summary>A PNG with transparency and a gradient (real pixel content).</summary>
+    public static void WritePng(string path, int width, int height)
+    {
+        var pixels = new byte[width * height * 4];
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var i = (y * width + x) * 4;
+            pixels[i] = (byte)(x * 255 / width);
+            pixels[i + 1] = (byte)(y * 255 / height);
+            pixels[i + 2] = 200;
+            pixels[i + 3] = (byte)(x < width / 4 ? 128 : 255);
+        }
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
+    }
+
+    /// <summary>Decodes an image file; returns (format, width, height).</summary>
+    public static (string Format, int Width, int Height) Image(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        var frame = decoder.Frames[0];
+        var format = decoder switch
+        {
+            JpegBitmapDecoder => "jpg",
+            PngBitmapDecoder => "png",
+            BmpBitmapDecoder => "bmp",
+            TiffBitmapDecoder => "tiff",
+            GifBitmapDecoder => "gif",
+            _ => decoder.GetType().Name,
+        };
+        return (format, frame.PixelWidth, frame.PixelHeight);
+    }
+
+    public static void Screenshot(string path)
+    {
+        var bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        using var bitmap = new System.Drawing.Bitmap(bounds.Width, bounds.Height);
+        using (var g = System.Drawing.Graphics.FromImage(bitmap)) g.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size);
+        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+    }
+}

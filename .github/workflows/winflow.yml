@@ -13,14 +13,29 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  build-and-test:
     runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: WinFlow
     steps:
       - uses: actions/checkout@v4
-      - name: Desktop probe
-        shell: pwsh
-        run: ./WinFlow/ci/probe-desktop.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          name: probe
-          path: ${{ runner.temp }}/probe
+          dotnet-version: '10.0.x'
+      - name: Build (warnings are errors)
+        run: dotnet build WinFlow.slnx -c Release
+      - name: Unit tests
+        run: dotnet test tests/WinFlow.Core.Tests -c Release --no-build --logger "console;verbosity=normal"
+      - name: End-to-end tests with the real Explorer
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'e2e'
+          ./tests/WinFlow.E2E/bin/Release/net10.0-windows/WinFlow.E2E.exe --app ./src/WinFlow.App/bin/Release/net10.0-windows10.0.19041.0/WinFlow.exe --out $out
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e
+          path: ${{ runner.temp }}/e2e

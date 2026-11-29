@@ -1,0 +1,15 @@
+<Project>
+  <!-- Shared settings for every WinFlow project. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Company>WinFlow</Company>
+    <Product>WinFlow</Product>
+    <Copyright>Copyright © 2026 graf-julian08</Copyright>
+    <Version>0.1.0</Version>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>
