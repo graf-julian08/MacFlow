@@ -10,7 +10,7 @@ public class ArchiveEngineTests : IDisposable
 {
     private readonly string dir = Directory.CreateTempSubdirectory("wf-arc-").FullName;
     private static readonly ArchiveEngine Engine = new();
-    public void Dispose() => Directory.Delete(dir, recursive: true);
+    public void Dispose() => TestDirectory.Delete(dir);
 
     private static string SevenZip => ExternalTool.Find("7za") ?? ExternalTool.Find("7z") ?? throw new InvalidOperationException("7-Zip is needed for the archive tests");
 

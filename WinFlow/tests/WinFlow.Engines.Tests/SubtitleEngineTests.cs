@@ -7,7 +7,7 @@ public class SubtitleEngineTests : IDisposable
 {
     private readonly string dir = Directory.CreateTempSubdirectory("wf-subs-").FullName;
     private static readonly SubtitleEngine Engine = new();
-    public void Dispose() => Directory.Delete(dir, recursive: true);
+    public void Dispose() => TestDirectory.Delete(dir);
 
     private static readonly Dictionary<string, string> Samples = new()
     {

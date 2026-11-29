@@ -106,10 +106,15 @@ public sealed class ImageEngine : IConverter
             settings.Density = new Density(192);      // crisp rendering (2× of 96 dpi)
             settings.BackgroundColor = MagickColors.Transparent;
         }
+        // Explicit format (ICO, TGA and SVG have no reliable signature) and a
+        // stream WinFlow closes itself: the original is never left open, so
+        // it can be moved or deleted right after the conversion.
+        if (Readers.TryGetValue(from, out var format) && format != MagickFormat.Unknown) settings.Format = format;
         var images = new MagickImageCollection();
         try
         {
-            images.Read(path, settings);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            images.Read(stream, settings);
         }
         catch
         {

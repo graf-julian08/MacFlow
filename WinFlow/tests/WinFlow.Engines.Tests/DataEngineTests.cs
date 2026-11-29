@@ -10,7 +10,7 @@ public class DataEngineTests : IDisposable
 {
     private readonly string dir = Directory.CreateTempSubdirectory("wf-data-").FullName;
     private static readonly DataEngine Engine = new();
-    public void Dispose() => Directory.Delete(dir, recursive: true);
+    public void Dispose() => TestDirectory.Delete(dir);
 
     private const string Json = """
         { "name": "Grüße – 写真", "count": 3, "price": 9.5, "active": true, "nothing": null,

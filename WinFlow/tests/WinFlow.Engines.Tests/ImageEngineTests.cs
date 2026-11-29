@@ -10,7 +10,7 @@ public class ImageEngineTests(ITestOutputHelper output) : IDisposable
 {
     private readonly string dir = Directory.CreateTempSubdirectory("wf-img-").FullName;
     private static readonly ImageEngine Engine = new();
-    public void Dispose() => Directory.Delete(dir, recursive: true);
+    public void Dispose() => TestDirectory.Delete(dir);
 
     public static IEnumerable<object[]> Routes() =>
         Engine.Routes.Where(r => r.From != "raw").Select(r => new object[] { r.From, r.To });
@@ -133,5 +133,25 @@ public class ImageEngineTests(ITestOutputHelper output) : IDisposable
         var route = Engine.Routes.Single(r => r.From == "png" && r.To == "webp");
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Engine.ConvertAsync(FileClassifier.Classify(source), route, ConversionOptions.Default, null, cts.Token));
         Assert.Single(Directory.GetFiles(dir));
+    }
+}
+
+public class SourceHandleTests : IDisposable
+{
+    private readonly string dir = Directory.CreateTempSubdirectory("wf-handle-").FullName;
+    public void Dispose() => TestDirectory.Delete(dir);
+
+    [Theory]
+    [InlineData("avif")] [InlineData("heic")] [InlineData("png")] [InlineData("tiff")] [InlineData("svg")]
+    public async Task OriginalCanBeDeletedRightAfterConverting(string from)
+    {
+        var engine = new ImageEngine();
+        var source = ImageFixtures.Create(dir, from);
+        var route = engine.Routes.First(r => r.From == from && r.To == "jpg");
+        await engine.ConvertAsync(WinFlow.Core.Files.FileClassifier.Classify(source), route, ConversionOptions.Default, null, default);
+        // Exclusive open fails if any handle on the original is still open.
+        using (new FileStream(source, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+        File.Delete(source);
+        Assert.False(File.Exists(source));
     }
 }
