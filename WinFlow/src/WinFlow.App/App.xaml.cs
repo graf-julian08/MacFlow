@@ -44,10 +44,13 @@ public partial class App : Application
         {
             var result = await item.Run(files, CancellationToken.None);
             TestLog.Write($"result success={result.Success} title={result.Title} outputs={string.Join('|', result.Outputs)}");
+            if (result.Success) UI.StatusToast.Shared.ShowSuccess(result.Title, item.Note ?? result.Detail, result.Outputs);
+            else UI.StatusToast.Shared.ShowFailure(result.Title, result.Detail);
         }
         catch (Exception ex)
         {
             TestLog.Write($"result success=False error={ex.GetType().Name}: {ex.Message}");
+            UI.StatusToast.Shared.ShowFailure($"{item.Label} failed", ex.Message);
         }
     }
 

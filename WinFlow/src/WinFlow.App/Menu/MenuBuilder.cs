@@ -1,15 +1,32 @@
 using System.IO;
 using System.Windows;
 using WinFlow.App.Drag;
-using WinFlow.App.Engine;
 using WinFlow.Core.Files;
 using WinFlow.Core.Formats;
+using WinFlow.Engines;
 
 namespace WinFlow.App.Menu;
 
 /// <summary>Builds the radial menu for the dropped files and the active mode.</summary>
 internal static class MenuBuilder
 {
+    /// <summary>All conversion engines; the first registered for a pair wins.</summary>
+    public static readonly ConversionCatalog Catalog = CreateCatalog();
+
+    private static ConversionCatalog CreateCatalog()
+    {
+        var catalog = new ConversionCatalog();
+        catalog.Register(new ImageEngine());
+        return catalog;
+    }
+
+    /// <summary>Target order in the menu (most used first), as in MacFlow.</summary>
+    private static readonly string[] Preferred =
+        ["jpg", "png", "webp", "pdf", "heic", "tiff", "avif", "bmp", "gif", "jp2", "jxl", "ico",
+         "mp4", "mov", "mkv", "webm", "gif", "mp3", "m4a", "wav", "flac", "ogg", "opus",
+         "docx", "txt", "md", "html", "rtf", "odt", "csv", "tsv", "xlsx", "json", "yaml", "xml",
+         "srt", "vtt", "zip", "7z", "tgz", "txz", "tbz2", "tar"];
+
     public static IReadOnlyList<RadialItem> Build(InteractionMode mode, IReadOnlyList<ClassifiedFile> files) => mode switch
     {
         InteractionMode.Convert => ConvertItems(files),
@@ -19,21 +36,30 @@ internal static class MenuBuilder
 
     private static List<RadialItem> ConvertItems(IReadOnlyList<ClassifiedFile> files)
     {
-        // Image conversions through WIC, when every file is a decodable image.
-        if (files.Count == 0 || !files.All(f => f.Format is { } fmt && WicImageEngine.Inputs.Contains(fmt.Id))) return [];
-        var sources = files.Select(f => f.Format!.Id).ToHashSet();
-        return WicImageEngine.Targets
-            .Where(t => !(sources.Count == 1 && sources.Contains(t)))
-            .Select(t => new RadialItem("convert." + t, FormatRegistry.Require(t).Label, "", SupportStatus.Verified,
-                async (list, ct) =>
-                {
-                    var outputs = new List<string>();
-                    foreach (var file in list) outputs.Add(await WicImageEngine.ConvertAsync(file, t, ct));
-                    return ActionResult.Ok(list.Count == 1 ? $"Converted to {FormatRegistry.Require(t).Label}" : $"Converted {list.Count} files",
-                                           Path.GetFileName(outputs[0]), [.. outputs]);
-                }))
-            .ToList();
+        var routes = Catalog.TargetsFor(files)
+            .OrderBy(r => Array.IndexOf(Preferred, r.To) is var i && i >= 0 ? i : int.MaxValue)
+            .ThenBy(r => r.To);
+        return routes.Select(route => new RadialItem("convert." + route.To, FormatRegistry.Require(route.To).Label, Glyph(route.To), route.Status,
+            async (list, ct) =>
+            {
+                var outputs = new List<string>();
+                foreach (var file in list) outputs.AddRange((await Catalog.ConvertAsync(file, route.To, cancellation: ct)).Files);
+                var label = FormatRegistry.Require(route.To).Label;
+                return ActionResult.Ok(list.Count == 1 ? $"Converted to {label}" : $"Converted {list.Count} files to {label}",
+                                       outputs.Count == 1 ? Path.GetFileName(outputs[0]) : $"{outputs.Count} new files", [.. outputs]);
+            }, Note: route.Note)).ToList();
     }
+
+    private static string Glyph(string format) => FormatRegistry.Require(format).Family switch
+    {
+        FileFamily.Image => "",
+        FileFamily.Pdf or FileFamily.Document => "",
+        FileFamily.Video => "",
+        FileFamily.Audio => "",
+        FileFamily.Archive => "",
+        FileFamily.Spreadsheet => "",
+        _ => "",
+    };
 
     private static List<RadialItem> ActionItems(IReadOnlyList<ClassifiedFile> files)
     {

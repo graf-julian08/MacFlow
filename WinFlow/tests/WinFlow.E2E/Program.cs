@@ -40,6 +40,7 @@ internal static class Program
             Run("drag_without_modifier_shows_nothing", () => NoModifier(root));
             Run("mode_switch_and_copy_path", () => ModeSwitchCopyPath(root));
             Run("two_files_to_bmp", () => TwoFiles(root));
+            Run("more_page_to_ico", () => MorePage(root));
             Run("process_alive_and_explorer_responsive", () =>
             {
                 Check(!process.HasExited, "WinFlow exited");
@@ -235,6 +236,39 @@ internal static class Program
             var outB = Files.Image(Path.Combine(folder, "b two.bmp"));
             Check(outA == ("bmp", 64, 48) && outB == ("bmp", 48, 64), $"wrong outputs {outA} {outB}");
             return "two BMP files with the right sizes";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+    }
+
+    private static string MorePage(string root)
+    {
+        var folder = NewFolder(root, "more");
+        var source = Path.Combine(folder, "icon source.png");
+        Files.WritePng(source, 128, 96);
+        var window = Explorer.Open(folder);
+        try
+        {
+            var visible = StartDrag(Explorer.Item(window, "icon source.png"), Input.VK_SHIFT);
+            Check(Items(visible).Contains("MORE"), "no MORE segment: " + visible);
+            Check(!Items(visible).Contains("ICO"), "ICO should be on page 2: " + visible);
+            log.Mark();
+            MoveToItem(visible, "MORE");
+            var page2 = log.WaitFor("radial-visible", 3000) ?? throw new Exception("page did not flip: " + string.Join(" / ", log.New()));
+            Check(page2.Contains("page=1") && Items(page2).Contains("BACK") && Items(page2).Contains("ICO"), page2);
+            Thread.Sleep(900);   // resting on BACK must not flip back (pager lock)
+            Check(!log.New().Skip(1).Any(l => l.Contains("radial-visible")), "pager flipped back: " + string.Join(" / ", log.New()));
+            Shot("more-page");
+            MoveToItem(page2, "ICO");
+            log.Mark();
+            Input.LeftUp();
+            Input.KeyUp(Input.VK_SHIFT);
+            var result = log.WaitFor("result", 15000) ?? throw new Exception("no result");
+            Check(result.Contains("success=True"), result);
+            Thread.Sleep(500);
+            Shot("toast");
+            var (format, w, h) = Files.Image(Path.Combine(folder, "icon source.ico"));
+            Check(format == "ico" && w > 0 && w <= 256, $"wrong icon {format} {w}x{h}");
+            return $"MORE → page 2 (locked), ICO {w}x{h} written";
         }
         finally { ReleaseAll(); Explorer.Close(window); }
     }

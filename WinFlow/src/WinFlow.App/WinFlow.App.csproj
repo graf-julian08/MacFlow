@@ -12,5 +12,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\WinFlow.Core\WinFlow.Core.csproj" />
+    <ProjectReference Include="..\WinFlow.Engines\WinFlow.Engines.csproj" />
   </ItemGroup>
 </Project>

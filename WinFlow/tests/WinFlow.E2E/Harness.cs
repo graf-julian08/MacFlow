@@ -180,6 +180,7 @@ internal static class Files
             BmpBitmapDecoder => "bmp",
             TiffBitmapDecoder => "tiff",
             GifBitmapDecoder => "gif",
+            IconBitmapDecoder => "ico",
             _ => decoder.GetType().Name,
         };
         return (format, frame.PixelWidth, frame.PixelHeight);

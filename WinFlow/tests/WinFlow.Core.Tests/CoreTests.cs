@@ -194,3 +194,59 @@ public class SafeOutputTests : IDisposable
         Assert.Equal("ü", File.ReadAllText(path));
     }
 }
+
+public class RadialPagerTests
+{
+    private static List<string> Items(int n) => Enumerable.Range(1, n).Select(i => "I" + i).ToList();
+
+    [Fact]
+    public void EightOrFewerFitOnOnePage()
+    {
+        var pager = new RadialPager<string>(Items(8));
+        Assert.False(pager.HasPages);
+        Assert.Equal(8, pager.Slots.Count);
+        Assert.All(pager.Slots, s => Assert.Equal(SlotKind.Item, s.Kind));
+    }
+
+    [Fact]
+    public void ElevenItemsMakeTwoPages()
+    {
+        var pager = new RadialPager<string>(Items(11));
+        Assert.Equal(2, pager.PageCount);
+        Assert.Equal(["I1", "I2", "I3", "I4", "I5", "I6", "I7"], pager.Slots.Take(7).Select(s => s.Item));
+        Assert.Equal(SlotKind.More, pager.Slots[7].Kind);
+        Assert.True(pager.Hover(7));
+        pager.Activate(7);
+        Assert.Equal(1, pager.Page);
+        Assert.Equal(["I8", "I9", "I10", "I11"], pager.Slots.Take(4).Select(s => s.Item));
+        Assert.Equal(SlotKind.Back, pager.Slots[^1].Kind);
+    }
+
+    [Fact]
+    public void LockedUntilThePointerLeavesThePager()
+    {
+        var pager = new RadialPager<string>(Items(20));
+        pager.Activate(7);                       // MORE → page 2, locked
+        Assert.True(pager.Locked);
+        Assert.False(pager.Hover(pager.Slots.Count - 1));   // still on MORE/BACK: no flip back
+        Assert.False(pager.Hover(-1));           // centre re-arms
+        Assert.False(pager.Locked);
+        Assert.True(pager.Hover(pager.Slots.Count - 1));
+    }
+
+    [Fact]
+    public void ThreePagesAndBack()
+    {
+        var pager = new RadialPager<string>(Items(20));    // 7 + 7 + 6
+        Assert.Equal(3, pager.PageCount);
+        pager.Activate(7);
+        pager.Hover(0);
+        pager.Activate(7);
+        Assert.Equal(2, pager.Page);
+        Assert.Equal(SlotKind.Back, pager.Slots[^1].Kind);
+        Assert.Equal(["I15", "I16", "I17", "I18", "I19", "I20"], pager.Slots.Where(s => s.Kind == SlotKind.Item).Select(s => s.Item));
+        pager.Hover(0);
+        pager.Activate(pager.Slots.Count - 1);
+        Assert.Equal(0, pager.Page);
+    }
+}

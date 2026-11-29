@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Conversion engines. Platform-independent so every conversion can be
+       tested on any machine; Windows-only engines live in the app. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>WinFlow.Engines</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WinFlow.Core\WinFlow.Core.csproj" />
+  </ItemGroup>
+</Project>

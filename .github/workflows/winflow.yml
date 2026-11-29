@@ -29,6 +29,8 @@ jobs:
         run: dotnet build WinFlow.slnx -c Release
       - name: Unit tests
         run: dotnet test tests/WinFlow.Core.Tests -c Release --no-build --logger "console;verbosity=normal"
+      - name: Engine tests (every conversion route, content checked)
+        run: dotnet test tests/WinFlow.Engines.Tests -c Release --no-build --logger "console;verbosity=normal" --logger "trx;LogFileName=engines.trx" --results-directory "${{ runner.temp }}/e2e"
       - name: End-to-end tests with the real Explorer
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'e2e'

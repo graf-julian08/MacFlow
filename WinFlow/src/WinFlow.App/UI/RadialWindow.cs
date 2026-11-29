@@ -33,6 +33,8 @@ internal sealed class RadialWindow : Window
 
     public event Action<string[]>? FilesEntered;
     public event Action<int>? Dropped;
+    /// <summary>The segment under the pointer changed (−1 = centre or outside).</summary>
+    public event Action<int>? HoverChanged;
     public event Action? DragLeft;
 
     public RadialLayout Layout { get; private set; } = new(0);
@@ -97,7 +99,7 @@ internal sealed class RadialWindow : Window
     {
         items = newItems;
         Layout = new RadialLayout(items.Count);
-        highlighted = -1;
+        highlighted = -2;   // forces a hover report on the next pointer move
         wheel.Children.Clear();
         segmentShapes.Clear();
         segmentLabels.Clear();
@@ -232,6 +234,7 @@ internal sealed class RadialWindow : Window
     {
         if (index == highlighted) return;
         highlighted = index;
+        HoverChanged?.Invoke(index);
         for (var i = 0; i < segmentShapes.Count; i++)
         {
             var on = i == index;

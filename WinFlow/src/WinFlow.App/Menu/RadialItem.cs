@@ -17,4 +17,13 @@ public sealed record RadialItem(
     string Glyph,
     SupportStatus Status,
     Func<IReadOnlyList<ClassifiedFile>, CancellationToken, Task<ActionResult>> Run,
-    string? Caption = null);
+    string? Caption = null,
+    string? Note = null)
+{
+    /// <summary>MORE / BACK segments of a paged menu.</summary>
+    public static RadialItem Pager(bool more) => new(more ? "pager.more" : "pager.back", more ? "MORE" : "BACK",
+        more ? "\uE712" : "\uE72B", SupportStatus.Verified, (_, _) => Task.FromResult(ActionResult.Fail("", null)),
+        Caption: "hold here");
+
+    public bool IsPager => Id.StartsWith("pager.", StringComparison.Ordinal);
+}

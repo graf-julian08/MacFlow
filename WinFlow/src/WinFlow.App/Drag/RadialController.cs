@@ -6,6 +6,7 @@ using WinFlow.App.Interop;
 using WinFlow.App.Menu;
 using WinFlow.App.UI;
 using WinFlow.Core.Files;
+using WinFlow.Core.Radial;
 
 namespace WinFlow.App.Drag;
 
@@ -17,8 +18,11 @@ internal sealed class RadialController
 {
     private readonly RadialWindow window = new();
     private readonly List<CatchWindow> catchers = [];
+    private readonly DispatcherTimer holdTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private IReadOnlyList<ClassifiedFile> files = [];
+    private RadialPager<RadialItem> pager = new([]);
     private InteractionMode mode;
+    private int hovered = -1;
     private bool open;
     private bool dropHandled;
 
@@ -28,8 +32,15 @@ internal sealed class RadialController
     {
         window.FilesEntered += OnFilesEntered;
         window.Dropped += OnDropped;
-        // Create the window once up front so opening is instant.
-        _ = window.Handle;
+        window.HoverChanged += OnHover;
+        holdTimer.Tick += (_, _) =>
+        {
+            holdTimer.Stop();
+            if (!open) return;
+            pager.Activate(hovered);
+            Show(animatedPage: true);
+        };
+        _ = window.Handle;   // create the window once up front so opening is instant
     }
 
     public void Open(Native.POINT cursor, InteractionMode newMode)
@@ -38,6 +49,7 @@ internal sealed class RadialController
         files = [];
         dropHandled = false;
         open = true;
+        holdTimer.Stop();
         window.Conceal(animated: false);
         window.ShowItems([], "", "");
         window.PlaceAt(cursor);
@@ -63,13 +75,33 @@ internal sealed class RadialController
 
     private void Populate()
     {
-        var items = MenuBuilder.Build(mode, files);
+        holdTimer.Stop();
+        pager = new RadialPager<RadialItem>(MenuBuilder.Build(mode, files), maxVisible: 8);
+        Show(animatedPage: false);
+    }
+
+    private void Show(bool animatedPage)
+    {
+        var slots = pager.Slots.Select(s => s.Kind switch
+        {
+            SlotKind.More => RadialItem.Pager(more: true),
+            SlotKind.Back => RadialItem.Pager(more: false),
+            _ => s.Item!,
+        }).ToList();
         var detail = files.Count == 1 ? Path.GetFileName(files[0].Path) : $"{files.Count} items";
-        window.ShowItems(items, mode.Title(), detail);
+        window.ShowItems(slots, mode.Title(), detail);
+        if (animatedPage) window.Reveal();
         var (cx, cy) = CenterOnScreen();
-        TestLog.Write($"radial-visible mode={mode} center={cx},{cy} scale={Native.ScaleAt(new Native.POINT { X = cx, Y = cy }):0.###} " +
-                      $"outer={window.Layout.OuterRadius} inner={window.Layout.InnerRadius} count={items.Count} files={files.Count} " +
-                      $"items={string.Join('|', items.Select(i => i.Label))}");
+        TestLog.Write($"radial-visible mode={mode} page={pager.Page} center={cx},{cy} scale={Native.ScaleAt(new Native.POINT { X = cx, Y = cy }):0.###} " +
+                      $"outer={window.Layout.OuterRadius} inner={window.Layout.InnerRadius} count={slots.Count} files={files.Count} " +
+                      $"items={string.Join('|', slots.Select(i => i.Label))}");
+    }
+
+    private void OnHover(int index)
+    {
+        hovered = index;
+        holdTimer.Stop();
+        if (open && pager.Hover(index)) holdTimer.Start();
     }
 
     private (int X, int Y) CenterOnScreen()
@@ -108,7 +140,7 @@ internal sealed class RadialController
         if (!open) return;
         dropHandled = true;
         var items = window.Items;
-        if (index >= 0 && index < items.Count && files.Count > 0)
+        if (index >= 0 && index < items.Count && files.Count > 0 && !items[index].IsPager)
         {
             var item = items[index];
             TestLog.Write($"drop segment={item.Label} files={files.Count}");
@@ -142,6 +174,7 @@ internal sealed class RadialController
     {
         if (!open) return;
         open = false;
+        holdTimer.Stop();
         foreach (var c in catchers) c.Hide();
         window.Conceal(animated: true, () => { if (!open) window.Hide(); });
         files = [];
