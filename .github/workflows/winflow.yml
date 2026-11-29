@@ -29,6 +29,8 @@ jobs:
         run: |
           "C:\Program Files\7-Zip" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           7z i | Select-Object -First 2
+          choco install ffmpeg -y --no-progress | Select-Object -Last 3
+          ffmpeg -hide_banner -version | Select-Object -First 1
       - name: Build (warnings are errors)
         run: dotnet build WinFlow.slnx -c Release
       - name: Unit tests

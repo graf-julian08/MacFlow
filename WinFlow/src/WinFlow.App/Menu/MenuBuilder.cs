@@ -20,6 +20,7 @@ internal static class MenuBuilder
         catalog.Register(new DataEngine());
         catalog.Register(new SubtitleEngine());
         catalog.Register(new ArchiveEngine());
+        catalog.Register(new MediaEngine());
         return catalog;
     }
 
