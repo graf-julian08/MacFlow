@@ -20,6 +20,7 @@ public class MatrixReportTests
         catalog.Register(new ArchiveEngine());
         catalog.Register(new MediaEngine());
         catalog.Register(new PdfEngine());
+        catalog.Register(new DocumentEngine());
         var routes = catalog.AllRoutes.ToList();
         Assert.NotEmpty(routes);
         var path = Environment.GetEnvironmentVariable("WINFLOW_MATRIX_OUT");

@@ -4,6 +4,8 @@ name: WinFlow
 
 on:
   push:
+    branches:
+      - '**'
     paths:
       - 'WinFlow/**'
       - '.github/workflows/winflow.yml'
