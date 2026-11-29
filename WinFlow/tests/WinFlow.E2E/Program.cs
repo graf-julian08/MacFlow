@@ -13,6 +13,7 @@ namespace WinFlow.E2E;
 internal static class Program
 {
     private static EventLog log = null!;
+    private static string appPath = "";
     private static string outDir = "";
     private static readonly List<(string Name, bool Pass, string Detail)> Results = [];
 
@@ -27,7 +28,8 @@ internal static class Program
         Directory.CreateDirectory(root);
         log = new EventLog(Path.Combine(outDir, "events.log"));
 
-        var psi = new ProcessStartInfo(app) { UseShellExecute = false };
+        appPath = app;
+        var psi = new ProcessStartInfo(app) { UseShellExecute = false, ArgumentList = { "--background" } };
         psi.Environment["WINFLOW_TEST_LOG"] = log.Path;
         using var process = Process.Start(psi)!;
         try
@@ -52,6 +54,8 @@ internal static class Program
             Run("tool_metadata", () => ToolMetadata(root));
             Run("tool_compress", () => ToolCompress(root));
             Run("tool_volume_options_panel", () => ToolVolume(root));
+            Run("settings_remap_modifiers", () => SettingsRemap(root));
+            Run("autostart_and_settings_file", AutostartAndSettings);
             Run("process_alive_and_explorer_responsive", () =>
             {
                 Check(!process.HasExited, "WinFlow exited");
@@ -540,6 +544,85 @@ internal static class Program
         var after = Files.WavPeak(output);
         Check(after > before * 1.8 && after < before * 2.2, $"peak {before:0.000} → {after:0.000}");
         return $"+6 dB measured (peak {before:0.000} → {after:0.000})";
+    }
+
+    // MARK: Settings
+
+    private static void Choose(AutomationElement window, string comboId, string value)
+    {
+        var combo = Dialogs.ById(window, comboId);
+        ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        Thread.Sleep(300);
+        var item = combo.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, value))
+                   ?? AutomationElement.RootElement.FindFirst(TreeScope.Descendants, new AndCondition(
+                       new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem), new PropertyCondition(AutomationElement.NameProperty, value)))
+                   ?? throw new Exception($"'{value}' not in {comboId}");
+        ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        try { ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Collapse(); } catch (InvalidOperationException) { }
+        Thread.Sleep(200);
+    }
+
+    private static AutomationElement OpenSettings()
+    {
+        Process.Start(new ProcessStartInfo(appPath) { UseShellExecute = false });   // second start → settings of the running WinFlow
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 10000)
+        {
+            var w = AutomationElement.RootElement.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.NameProperty, "WinFlow Settings"));
+            if (w is not null) { Thread.Sleep(500); return w; }
+            Thread.Sleep(200);
+        }
+        throw new TimeoutException("Settings did not open on the second start.");
+    }
+
+    private static void SelectPage(AutomationElement settings, string page) =>
+        ((SelectionItemPattern)Dialogs.ById(settings, "settings.nav." + page).GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+
+    private static string SettingsRemap(string root)
+    {
+        var settings = OpenSettings();
+        SelectPage(settings, "shortcuts");
+        Thread.Sleep(400);
+        Shot("settings-shortcuts");
+        Choose(settings, "settings.key.convert", "Alt");
+        Choose(settings, "settings.key.actions", "Shift");
+        log.Mark();
+        Click(settings, "settings.save");
+        Check(log.WaitFor("settings-saved", 4000) is not null, "settings not saved");
+        ((WindowPattern)settings.GetCurrentPattern(WindowPattern.Pattern)).Close();
+        var folder = NewFolder(root, "remap");
+        Files.WritePng(Path.Combine(folder, "remap.png"), 60, 60);
+        var window = Explorer.Open(folder);
+        string mode;
+        try
+        {
+            var visible = StartDrag(Explorer.Item(window, "remap.png"), Input.VK_MENU);
+            mode = EventLog.Field(visible, "mode");
+            Input.KeyDown(Input.VK_ESCAPE);
+            Input.KeyUp(Input.VK_ESCAPE);
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
+        // Back to the defaults, through the UI.
+        settings = OpenSettings();
+        Click(settings, "settings.reset");
+        log.Mark();
+        Click(settings, "settings.save");
+        Check(log.WaitFor("settings-saved", 4000) is not null, "defaults not saved");
+        ((WindowPattern)settings.GetCurrentPattern(WindowPattern.Pattern)).Close();
+        Check(mode == "Convert", $"Alt opened {mode} instead of Convert");
+        return "Alt remapped to Convert and back to the defaults";
+    }
+
+    private static string AutostartAndSettings()
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+        var value = key?.GetValue("WinFlow") as string ?? throw new Exception("no autostart entry");
+        Check(value.Contains("WinFlow.exe", StringComparison.OrdinalIgnoreCase) && value.Contains("--background"), value);
+        var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinFlow", "settings.json");
+        Check(File.Exists(file), "settings.json missing");
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        Check(json.RootElement.GetProperty("ConvertModifier").GetString() == "Shift", "defaults not restored");
+        return "per-user autostart entry and valid settings file";
     }
 
     // MARK: Drag helpers

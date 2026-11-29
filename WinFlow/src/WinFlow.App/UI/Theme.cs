@@ -6,13 +6,24 @@ namespace WinFlow.App.UI;
 /// <summary>Colours of WinFlow's radial menu and panels (light and dark).</summary>
 internal static class Theme
 {
-    /// <summary>MacFlow's orange accent (systemOrange), WinFlow's default.</summary>
-    public static readonly Color Accent = Color.FromRgb(0xFF, 0x95, 0x00);
+    /// <summary>MacFlow's orange accent (systemOrange) by default; changeable in Settings.</summary>
+    public static Color Accent { get; private set; } = Color.FromRgb(0xFF, 0x95, 0x00);
+
+    public static void SetAccent(string hex)
+    {
+        try { Accent = (Color)ColorConverter.ConvertFromString(hex); }
+        catch (FormatException) { Accent = Color.FromRgb(0xFF, 0x95, 0x00); }
+    }
+
+    /// <summary>Light/Dark override from Settings; System follows Windows.</summary>
+    public static WinFlow.Core.Settings.ThemeChoice Override { get; set; }
 
     public static bool IsDark
     {
         get
         {
+            if (Override == WinFlow.Core.Settings.ThemeChoice.Dark) return true;
+            if (Override == WinFlow.Core.Settings.ThemeChoice.Light) return false;
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
             return key?.GetValue("AppsUseLightTheme") is int value && value == 0;
         }

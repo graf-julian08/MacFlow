@@ -75,7 +75,11 @@ internal sealed class RadialWindow : Window
     /// <summary>Centres the window on a physical screen point (any monitor, any DPI).</summary>
     public void PlaceAt(Native.POINT point)
     {
-        var s = Native.ScaleAt(point);
+        var menu = AppState.Settings.MenuScale;
+        canvas.LayoutTransform = new ScaleTransform(menu, menu);
+        Width = Size * menu;
+        Height = Size * menu;
+        var s = Native.ScaleAt(point) * menu;
         var px = (int)Math.Round(Size * s);
         var x = point.X - px / 2;
         var y = point.Y - px / 2;
@@ -257,16 +261,19 @@ internal sealed class RadialWindow : Window
     public void Reveal()
     {
         IsRevealed = true;
+        var settings = AppState.Settings;
+        var speed = settings.Animations ? settings.AnimationSpeed : 0;
+        TimeSpan Ms(double ms) => speed <= 0 ? TimeSpan.Zero : TimeSpan.FromMilliseconds(ms / speed);
         var spring = new SpringEase { Damping = 0.78 };
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.9, 1, TimeSpan.FromMilliseconds(300)) { EasingFunction = spring });
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.9, 1, TimeSpan.FromMilliseconds(300)) { EasingFunction = spring });
-        wheel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(speed <= 0 ? 1 : 0.9, 1, Ms(300)) { EasingFunction = spring });
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(speed <= 0 ? 1 : 0.9, 1, Ms(300)) { EasingFunction = spring });
+        wheel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(140)));
     }
 
     public void Conceal(bool animated, Action? done = null)
     {
         IsRevealed = false;
-        if (!animated || wheel.Opacity == 0)
+        if (!animated || wheel.Opacity == 0 || !AppState.Settings.Animations)
         {
             wheel.BeginAnimation(OpacityProperty, null);
             wheel.Opacity = 0;

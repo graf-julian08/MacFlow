@@ -92,7 +92,7 @@ internal sealed class RadialController
         window.ShowItems(slots, mode.Title(), detail);
         if (animatedPage) window.Reveal();
         var (cx, cy) = CenterOnScreen();
-        TestLog.Write($"radial-visible mode={mode} page={pager.Page} center={cx},{cy} scale={Native.ScaleAt(new Native.POINT { X = cx, Y = cy }):0.###} " +
+        TestLog.Write($"radial-visible mode={mode} page={pager.Page} center={cx},{cy} scale={Native.ScaleAt(new Native.POINT { X = cx, Y = cy }) * AppState.Settings.MenuScale:0.###} " +
                       $"outer={window.Layout.OuterRadius} inner={window.Layout.InnerRadius} count={slots.Count} files={files.Count} " +
                       $"items={string.Join('|', slots.Select(i => i.Label))}");
     }

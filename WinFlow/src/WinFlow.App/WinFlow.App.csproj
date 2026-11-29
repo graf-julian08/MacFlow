@@ -9,6 +9,7 @@
     <AssemblyName>WinFlow</AssemblyName>
     <RootNamespace>WinFlow.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\WinFlow.ico</ApplicationIcon>
     <!-- WPF Fluent theme (ThemeMode) is marked experimental in the SDK. -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
@@ -16,6 +17,9 @@
     <!-- WPF app: Windows Forms is only used for NotifyIcon and System.Drawing icons. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\WinFlow.ico" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\WinFlow.Core\WinFlow.Core.csproj" />

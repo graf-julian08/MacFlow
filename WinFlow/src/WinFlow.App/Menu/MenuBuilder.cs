@@ -242,7 +242,13 @@ internal static class MenuBuilder
             async (list, ct) =>
             {
                 var outputs = new List<string>();
-                foreach (var file in list) outputs.AddRange((await Catalog.ConvertAsync(file, route.To, cancellation: ct)).Files);
+                var settings = AppState.Settings;
+                var options = new ConversionOptions
+                {
+                    OutputDirectory = settings.OutputFolder, JpegQuality = settings.JpegQuality,
+                    WebpQuality = settings.WebpQuality, AvifQuality = settings.AvifQuality,
+                };
+                foreach (var file in list) outputs.AddRange((await Catalog.ConvertAsync(file, route.To, options, cancellation: ct)).Files);
                 var label = FormatRegistry.Require(route.To).Label;
                 return ActionResult.Ok(list.Count == 1 ? $"Converted to {label}" : $"Converted {list.Count} files to {label}",
                                        outputs.Count == 1 ? Path.GetFileName(outputs[0]) : $"{outputs.Count} new files", [.. outputs]);

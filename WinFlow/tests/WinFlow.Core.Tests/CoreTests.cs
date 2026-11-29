@@ -320,3 +320,50 @@ public class FileTransferTests : IDisposable
         await Assert.ThrowsAsync<DirectoryNotFoundException>(() => FileTransfer.TransferAsync([a], Path.Combine(root, "nope"), move: false));
     }
 }
+
+public class SettingsTests : IDisposable
+{
+    private readonly string dir = Directory.CreateTempSubdirectory("wf-settings-").FullName;
+    public void Dispose() => Directory.Delete(dir, recursive: true);
+
+    [Fact]
+    public void DefaultsMatchMacFlow()
+    {
+        var s = new WinFlow.Core.Settings.WinFlowSettings();
+        Assert.Equal("Convert", s.MenuFor("Shift"));
+        Assert.Equal("Tools", s.MenuFor("Ctrl"));
+        Assert.Equal("Actions", s.MenuFor("Alt"));
+        Assert.Empty(s.Validate());
+        Assert.Equal("#FF9500", s.Accent);
+    }
+
+    [Fact]
+    public void SaveAndLoadRoundTrip()
+    {
+        var path = Path.Combine(dir, "settings.json");
+        var s = new WinFlow.Core.Settings.WinFlowSettings { ConvertModifier = "Alt", ActionsModifier = "Shift", JpegQuality = 80, Theme = WinFlow.Core.Settings.ThemeChoice.Dark, OutputFolder = dir };
+        s.Save(path);
+        Assert.Equal(s, WinFlow.Core.Settings.WinFlowSettings.Load(path));
+        Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    [Fact]
+    public void ConflictsAreRejected()
+    {
+        var s = new WinFlow.Core.Settings.WinFlowSettings { ToolsModifier = "Shift" };
+        Assert.Contains("own modifier", string.Join(" ", s.Validate()));
+        Assert.Throws<InvalidOperationException>(() => s.Save(Path.Combine(dir, "x.json")));
+        Assert.NotEmpty(new WinFlow.Core.Settings.WinFlowSettings { JpegQuality = 5 }.Validate());
+        Assert.NotEmpty(new WinFlow.Core.Settings.WinFlowSettings { OutputFolder = "relative\\path" }.Validate());
+    }
+
+    [Fact]
+    public void DamagedFileFallsBackToDefaultsAndIsKept()
+    {
+        var path = Path.Combine(dir, "settings.json");
+        File.WriteAllText(path, "{ not json");
+        Assert.Equal(new WinFlow.Core.Settings.WinFlowSettings(), WinFlow.Core.Settings.WinFlowSettings.Load(path));
+        Assert.True(File.Exists(path + ".bak"));
+        Assert.Equal(new WinFlow.Core.Settings.WinFlowSettings(), WinFlow.Core.Settings.WinFlowSettings.Load(Path.Combine(dir, "missing.json")));
+    }
+}
