@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if handOverToRunningInstance() { return }
 
         setupMainMenu()
+        CaptureSession.removeLeftovers()
 
         let coordinator = ScanCoordinator.shared
         coordinator.onShowResult = { ResultPanelController.shared.show($0) }
@@ -107,13 +108,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             })
         }
-        // Displays added, removed or rearranged: an open overlay no longer
-        // matches the screens, so it is cancelled rather than misplaced.
-        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated {
-                if ScanCoordinator.shared.state == .selecting { ScanCoordinator.shared.cancelAll() }
-            }
-        })
     }
 
     // MARK: - Main menu

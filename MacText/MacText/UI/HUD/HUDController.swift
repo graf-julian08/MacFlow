@@ -93,10 +93,15 @@ final class HUDController {
         remove(id)
     }
 
-    /// Removes every card immediately (e.g. before a new selection starts,
-    /// so a card never sits over the area the user wants to capture).
-    func removeAll() {
-        for id in model.items.map(\.id) { remove(id) }
+    /// Removes every card at once, without animation, before a selection
+    /// starts — so no card can sit over the text or end up in the capture.
+    func hideNow() {
+        hideTimers.values.forEach { $0.invalidate() }
+        hideTimers.removeAll()
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { model.items.removeAll() }
+        panel?.orderOut(nil)
     }
 
     // MARK: - Internals

@@ -59,7 +59,7 @@ private struct PermissionView: View {
             PanelTitleBar(symbol: "rectangle.dashed.badge.record", tint: AppSettings.shared.accentColor,
                           title: "Screen Recording", subtitle: "MacText")
             VStack(alignment: .leading, spacing: 14) {
-                Text("MacText reads text from the area you select. macOS asks for the Screen Recording permission for this. The image stays in memory and is never saved or sent anywhere.")
+                Text("MacText reads text from the area you select with Apple's screenshot selection. macOS asks for the Screen Recording permission for this. Images are deleted right after recognition and never leave your Mac.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

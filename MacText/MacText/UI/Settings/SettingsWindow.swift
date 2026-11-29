@@ -126,7 +126,7 @@ private struct SettingsView: View {
                     if let error = recorder.error {
                         Text(error).font(.system(size: 11.5)).foregroundStyle(Color(nsColor: .systemRed))
                     } else {
-                        Text("Press the shortcut anywhere, then drag over the text. Esc or a right-click cancels.")
+                        Text("Press the shortcut anywhere, then drag over the text — the same selection as ⇧⌘4. Esc cancels.")
                             .font(.system(size: 11.5)).foregroundStyle(.secondary)
                     }
                 }

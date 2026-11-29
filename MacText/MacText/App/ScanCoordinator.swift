@@ -1,5 +1,4 @@
 import AppKit
-import ScreenCaptureKit
 
 /// One finished scan, kept in memory only (never written to disk).
 struct Scan: Identifiable, Sendable {
@@ -34,7 +33,7 @@ final class ScanHistory: ObservableObject {
     func clear() { scans.removeAll() }
 }
 
-/// Drives one capture: hotkey → selection → capture → OCR → clipboard → HUD.
+/// Drives one capture: hotkey → Apple's selection → OCR → clipboard → HUD.
 @MainActor
 final class ScanCoordinator: ObservableObject {
 
@@ -44,6 +43,8 @@ final class ScanCoordinator: ObservableObject {
 
     private(set) var state: State = .idle
     let history = ScanHistory(limit: AppSettings.shared.historySize)
+    /// The clipboard MacText writes to (a private one in tests).
+    let pasteboard: NSPasteboard
 
     /// Clipboard content from before the most recent copy by MacText.
     @Published private(set) var previousClipboard: ClipboardSnapshot?
@@ -51,19 +52,17 @@ final class ScanCoordinator: ObservableObject {
     /// panel tell whether someone else has changed it since.
     private(set) var ownChangeCount: Int?
 
-    private let overlay = SelectionOverlay()
-    private var content: Task<SCShareableContent, Error>?
+    private let session = CaptureSession()
     private var scanTask: Task<Void, Never>?
     private var enrichTask: Task<Void, Never>?
-    private var hudID: UUID?
 
     var onShowResult: ((Scan) -> Void)?
     /// Called when background document analysis improved a scan.
     var onScanUpdated: ((Scan) -> Void)?
     var onOpenSettings: (() -> Void)?
 
-    private init() {
-        overlay.onFinish = { [weak self] selection in self?.selectionFinished(selection) }
+    init(pasteboard: NSPasteboard = .general) {
+        self.pasteboard = pasteboard
     }
 
     // MARK: - Trigger
@@ -71,7 +70,7 @@ final class ScanCoordinator: ObservableObject {
     func hotkeyPressed() {
         switch state {
         case .idle: beginSelection()
-        case .selecting: overlay.cancel()          // pressing again cancels
+        case .selecting: session.cancel()          // pressing again cancels
         case .scanning: break                      // one scan at a time
         }
     }
@@ -84,50 +83,49 @@ final class ScanCoordinator: ObservableObject {
         }
         state = .selecting
         enrichTask?.cancel()
-        HUDController.shared.removeAll()
-        content = ScreenCapturer.prefetchContent()
-        overlay.begin()
+        // No notice may sit over the text the user wants to select.
+        HUDController.shared.hideNow()
+        scanTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                guard let capture = try await self.session.select(pasteboard: self.pasteboard) else {
+                    self.reset()                       // Esc or nothing selected
+                    return
+                }
+                if capture.viaClipboard { self.ownChangeCount = nil }
+                await self.process(capture.image)
+            } catch {
+                self.failed(hud: nil, message: error.localizedDescription)
+            }
+        }
     }
 
-    /// Cancels whatever is running (sleep, display changes, quit).
+    /// Cancels whatever is running (sleep, user switch, quit).
     func cancelAll() {
-        if overlay.isActive { overlay.cancel() }
+        session.cancel()
         scanTask?.cancel()
     }
 
     // MARK: - Pipeline
 
-    private func selectionFinished(_ selection: SelectionOverlay.Selection?) {
-        guard state == .selecting else { return }
-        guard let selection, let content else {
-            self.content?.cancel()
-            self.content = nil
-            state = .idle
-            return
-        }
-        self.content = nil
+    /// Recognises `image` and copies the text. Only text recognition sits
+    /// between the selection and the clipboard.
+    func process(_ image: CGImage) async {
         state = .scanning
         let options = AppSettings.shared.recognitionOptions
         let id = HUDController.shared.begin("Recognizing text…", symbol: "text.viewfinder") { [weak self] in
             self?.scanTask?.cancel()
         }
-        hudID = id
-
-        scanTask = Task { [weak self] in
-            do {
-                // Critical path: capture → text → clipboard. MacText's own
-                // windows are excluded by the filter, so no waiting here.
-                let image = try await ScreenCapturer.capture(selection.rect, on: selection.screen, content: content)
-                try Task.checkCancellation()
-                let result = try await TextRecognizer.recognize(image, options: options)
-                try Task.checkCancellation()
-                self?.finish(result: result, formatted: TextFormatter.format(result), image: image, options: options, hud: id)
-            } catch is CancellationError {
-                self?.finishCancelled(hud: id)
-            } catch ScreenCapturer.CaptureError.permissionDenied {
-                self?.finishFailed(hud: id, permission: true, message: nil)
-            } catch {
-                if Task.isCancelled { self?.finishCancelled(hud: id) } else { self?.finishFailed(hud: id, permission: false, message: error.localizedDescription) }
+        do {
+            let result = try await TextRecognizer.recognize(image, options: options)
+            try Task.checkCancellation()
+            finish(result: result, formatted: TextFormatter.format(result), image: image, options: options, hud: id)
+        } catch {
+            if error is CancellationError || Task.isCancelled {
+                HUDController.shared.cancelled(id)
+                reset()
+            } else {
+                failed(hud: id, message: error.localizedDescription)
             }
         }
     }
@@ -182,7 +180,6 @@ final class ScanCoordinator: ObservableObject {
     }
 
     private func copy(_ text: String) {
-        let pasteboard = NSPasteboard.general
         // Only back up content that is not MacText's own earlier result, so
         // "Restore" always returns to what the user had before scanning.
         if ownChangeCount != pasteboard.changeCount || previousClipboard == nil {
@@ -192,24 +189,13 @@ final class ScanCoordinator: ObservableObject {
         ownChangeCount = pasteboard.changeCount
     }
 
-    private func finishCancelled(hud: UUID) {
-        HUDController.shared.cancelled(hud)
-        reset()
-    }
-
-    private func finishFailed(hud: UUID, permission: Bool, message: String?) {
-        if permission {
-            HUDController.shared.fail(hud, title: "Screen Recording needed", detail: "Allow MacText in System Settings, then restart it.",
-                                      action: HUDAction(title: "Open") { PermissionPrompt.shared.show() })
-        } else {
-            HUDController.shared.fail(hud, title: "Scan failed", detail: message)
-        }
+    private func failed(hud: UUID?, message: String) {
+        HUDController.shared.fail(hud, title: "Scan failed", detail: message)
         reset()
     }
 
     private func reset() {
         scanTask = nil
-        hudID = nil
         state = .idle
     }
 
@@ -220,7 +206,7 @@ final class ScanCoordinator: ObservableObject {
     @discardableResult
     func restorePreviousClipboard() -> Bool {
         guard let previousClipboard else { return false }
-        let ok = Clipboard.restore(previousClipboard)
+        let ok = Clipboard.restore(previousClipboard, to: pasteboard)
         self.previousClipboard = nil
         ownChangeCount = nil
         return ok
