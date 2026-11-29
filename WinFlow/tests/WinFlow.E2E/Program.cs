@@ -427,6 +427,7 @@ internal static class Program
             Check(visible.Contains("mode=Tools"), "tools menu expected: " + visible);
             if (!Items(visible).Contains(tool))
             {
+                log.Mark();
                 MoveToItem(visible, "MORE");
                 visible = log.WaitFor("radial-visible", 3000) ?? throw new Exception("no second page");
             }
@@ -557,6 +558,7 @@ internal static class Program
             var visible = StartDrag(Explorer.Item(window, "scan.png"), Input.VK_CONTROL);
             if (!Items(visible).Contains("Recognize Text"))
             {
+                log.Mark();
                 MoveToItem(visible, "MORE");
                 visible = log.WaitFor("radial-visible", 3000) ?? throw new Exception("no second page");
             }
