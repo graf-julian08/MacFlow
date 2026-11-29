@@ -26,8 +26,6 @@ internal sealed class RadialWindow : Window
     private readonly Canvas canvas = new() { Width = Size, Height = Size };
     private readonly Canvas wheel = new() { Width = Size, Height = Size };
     private readonly ScaleTransform scale = new(1, 1, Center, Center);
-    private readonly TextBlock centerTitle = new();
-    private readonly TextBlock centerDetail = new();
     private readonly List<Path> segmentShapes = [];
     private readonly List<FrameworkElement> segmentLabels = [];
     private IReadOnlyList<RadialItem> items = [];
@@ -149,6 +147,9 @@ internal sealed class RadialWindow : Window
         Canvas.SetLeft(disc, Center - disc.Width / 2);
         Canvas.SetTop(disc, Center - disc.Height / 2);
         wheel.Children.Add(disc);
+        // New elements every time: a WPF element can only have one parent.
+        var centerTitle = new TextBlock();
+        var centerDetail = new TextBlock();
         centerTitle.Text = title;
         centerTitle.FontFamily = Theme.UiFont;
         centerTitle.FontSize = 12;
@@ -293,8 +294,17 @@ internal sealed class RadialWindow : Window
     {
         e.Effects = DragDropEffects.None;
         e.Handled = true;
-        if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
-            FilesEntered?.Invoke(files);
+        try
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+                FilesEntered?.Invoke(files);
+        }
+        catch (Exception ex)
+        {
+            // COM would swallow this silently; keep it visible.
+            Diagnostics.TestLog.Write($"error drag-enter {ex.GetType().Name}: {ex.Message}");
+            System.Diagnostics.Trace.TraceError(ex.ToString());
+        }
     }
 
     private void OnDragOver(object sender, DragEventArgs e)

@@ -14,6 +14,13 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // A bug in one interaction must never take WinFlow down: log it, reset, carry on.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            TestLog.Write($"error {args.Exception.GetType().Name}: {args.Exception.Message}");
+            System.Diagnostics.Trace.TraceError(args.Exception.ToString());
+            args.Handled = true;
+        };
         instance = new Mutex(true, @"Local\WinFlow.SingleInstance", out var first);
         if (!first)
         {
