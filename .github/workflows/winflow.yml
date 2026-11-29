@@ -1,0 +1,26 @@
+# WinFlow (Windows app) — build and test on real Windows machines.
+# Runs only for changes inside WinFlow/; MacFlow and MacText are not touched.
+name: WinFlow
+
+on:
+  push:
+    paths:
+      - 'WinFlow/**'
+      - '.github/workflows/winflow.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desktop probe
+        shell: pwsh
+        run: ./WinFlow/ci/probe-desktop.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe
+          path: ${{ runner.temp }}/probe
