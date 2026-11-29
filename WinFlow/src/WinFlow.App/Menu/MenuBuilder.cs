@@ -70,6 +70,18 @@ internal static class MenuBuilder
                 items.Add(Panel("tool.background", "Background", "\uE771", f => new UI.Tools.BackgroundPanel(f[0])));
                 items.Add(Panel("tool.resize", "Resize", "\uE740", f => new UI.Tools.ResizePanel(f[0])));
             }
+            if (files.Count == 1)
+            {
+                items.Add(Direct("tool.ocr", "Recognize Text", "\uE8D2", async (f, ct) => [await Actions.OcrTool.RecognizeAsync(f[0], ct)], "Text recognised — please check it"));
+                items.Add(new RadialItem("tool.readQr", "Read QR", "\uED14", SupportStatus.Verified, async (list, ct) =>
+                {
+                    var codes = await Task.Run(() => Engines.Tools.CodeReader.Read(list[0].Path), ct);
+                    if (codes.Count == 0) return ActionResult.Fail("No QR code or barcode found", Path.GetFileName(list[0].Path));
+                    var text = string.Join(Environment.NewLine, codes.Select(c => c.Text));
+                    Application.Current.Dispatcher.Invoke(() => Clipboard.SetText(text));
+                    return ActionResult.Ok(codes.Count == 1 ? $"{codes[0].Format} copied" : $"{codes.Count} codes copied", text);
+                }));
+            }
             items.Add(new RadialItem("tool.makePdf", "Make PDF", "\uE8A5", SupportStatus.Verified, async (list, ct) =>
             {
                 var pdf = await Engines.Tools.ImageTools.MakePdfAsync(list, ct);
@@ -158,6 +170,7 @@ internal static class MenuBuilder
         list.Add(Options("tool.rotatePages", "Rotate Pages", "\uE7AD", "Rotate", "Pages rotated", "Example: 1-z for all pages.",
             [new ChoiceField("pages.angle", "Rotation", ["90° right", "180°", "90° left"]), new TextField("pages.which", "Pages", "1-z")],
             async (f, v, ct) => [await Engines.Tools.PdfTools.RotatePagesAsync(f[0], v.Choice("pages.angle") switch { 0 => 90, 1 => 180, _ => -90 }, v.Text("pages.which").Trim(), ct)]));
+        list.Add(Direct("tool.ocr", "OCR", "\uE8D2", async (f, ct) => [await Actions.OcrTool.RecognizeAsync(f[0], ct)], "Text recognised — please check it"));
         list.Add(Direct("tool.extractText", "Extract Text", "\uE8D2", async (f, ct) => (await Catalog.ConvertAsync(f[0], "txt", cancellation: ct)).Files, "Text extracted"));
         list.Add(Direct("tool.extractImages", "Extract Images", "\uEB9F", async (f, ct) => [await Engines.Tools.PdfTools.ExtractImagesAsync(f[0], ct)], "Pictures extracted"));
         list.Add(Options("tool.watermark", "Watermark", "\uE790", "Add", "Watermark added", "Light grey text across every page.",

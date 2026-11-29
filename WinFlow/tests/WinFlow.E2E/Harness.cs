@@ -284,6 +284,25 @@ internal static class Files
         return peak / (double)short.MaxValue;
     }
 
+    /// <summary>Black text on white, rendered by WPF.</summary>
+    public static void WriteTextImage(string path, string text)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new System.Windows.Rect(0, 0, 1000, 200));
+            var formatted = new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"), 64, System.Windows.Media.Brushes.Black, 1.0);
+            dc.DrawText(formatted, new System.Windows.Point(40, 50));
+        }
+        var bitmap = new RenderTargetBitmap(1000, 200, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
+    }
+
     public static void WriteNoiseJpeg(string path, int width, int height)
     {
         var random = new Random(7);

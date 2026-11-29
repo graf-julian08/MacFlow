@@ -89,7 +89,8 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/WinFlow.iss
           if ($LASTEXITCODE) { throw "ISCC failed" }
           Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/WinFlow-$env:WINFLOW_VERSION-portable-x64.zip"
-          Get-ChildItem artifacts -File | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name } | Out-File -Encoding ascii artifacts/SHA256SUMS.txt
+          $sums = Get-ChildItem artifacts -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
+          $sums | Out-File -Encoding ascii artifacts/SHA256SUMS.txt
           Get-Content artifacts/SHA256SUMS.txt
       - name: Install silently (per user, no admin) and test the installed app
         run: |

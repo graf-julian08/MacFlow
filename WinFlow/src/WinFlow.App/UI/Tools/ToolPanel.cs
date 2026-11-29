@@ -193,6 +193,7 @@ internal abstract class ToolPanel : Window
     /// <summary>Raw BGRA pixels → WPF bitmap (fast enough for live previews).</summary>
     protected static BitmapSource ToBitmap(MagickImage image)
     {
+        image.Depth = 8;   // bilevel or 16-bit pictures would otherwise export a different byte layout
         var bytes = image.ToByteArray(MagickFormat.Bgra);
         var bitmap = BitmapSource.Create((int)image.Width, (int)image.Height, 96, 96, PixelFormats.Bgra32, null, bytes, (int)image.Width * 4);
         bitmap.Freeze();

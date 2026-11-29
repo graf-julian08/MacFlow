@@ -210,3 +210,18 @@ public class ImageToolsTests : IDisposable
         Assert.Equal((320u, 240u), (image.Width, image.Height));
     }
 }
+
+public class RawExportTests
+{
+    [Fact]
+    public void BilevelImagesExportEightBitsPerSample()
+    {
+        using var image = new MagickImage(MagickColors.White, 100, 50);
+        image.Draw(new ImageMagick.Drawing.Drawables().FillColor(MagickColors.Black).Rectangle(0, 0, 49, 49));
+        using var stream = new MemoryStream();
+        image.Write(stream, MagickFormat.Png);
+        using var reloaded = new MagickImage(stream.ToArray());
+        reloaded.Depth = 8;
+        Assert.Equal(100 * 50 * 4, reloaded.ToByteArray(MagickFormat.Bgra).Length);
+    }
+}

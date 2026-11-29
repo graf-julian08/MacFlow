@@ -155,3 +155,35 @@ public class SmallToolsTests : IDisposable
         Assert.Equal(TimeSpan.FromMilliseconds(3500), shifted[1].End);
     }
 }
+
+public class CodeReaderTests : IDisposable
+{
+    private readonly string dir = Directory.CreateTempSubdirectory("wf-qr-").FullName;
+    public void Dispose() => TestDirectory.Delete(dir);
+
+    private string QrPng(string text)
+    {
+        var matrix = new ZXing.QrCode.QRCodeWriter().encode(text, ZXing.BarcodeFormat.QR_CODE, 300, 300);
+        using var image = new ImageMagick.MagickImage(ImageMagick.MagickColors.White, (uint)matrix.Width, (uint)matrix.Height);
+        using (var pixels = image.GetPixels())
+            for (var y = 0; y < matrix.Height; y++)
+                for (var x = 0; x < matrix.Width; x++)
+                    if (matrix[x, y]) pixels.SetPixel(x, y, [0, 0, 0]);
+        var path = Path.Combine(dir, "qr.png");
+        image.Write(path, ImageMagick.MagickFormat.Png);
+        return path;
+    }
+
+    [Fact]
+    public void ReadsQrCodeWithUnicode()
+    {
+        var codes = WinFlow.Engines.Tools.CodeReader.Read(QrPng("https://example.com/größe?q=1"));
+        var code = Assert.Single(codes);
+        Assert.Equal("QR CODE", code.Format);
+        Assert.Equal("https://example.com/größe?q=1", code.Text);
+    }
+
+    [Fact]
+    public void PictureWithoutCodeGivesNothing() =>
+        Assert.Empty(WinFlow.Engines.Tools.CodeReader.Read(ImageFixtures.Create(dir, "png")));
+}

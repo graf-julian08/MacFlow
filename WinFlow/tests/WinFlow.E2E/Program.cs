@@ -54,6 +54,7 @@ internal static class Program
             Run("tool_metadata", () => ToolMetadata(root));
             Run("tool_compress", () => ToolCompress(root));
             Run("tool_volume_options_panel", () => ToolVolume(root));
+            Run("tool_ocr_windows", () => ToolOcr(root));
             Run("settings_remap_modifiers", () => SettingsRemap(root));
             Run("autostart_and_settings_file", AutostartAndSettings);
             Run("process_alive_and_explorer_responsive", () =>
@@ -544,6 +545,32 @@ internal static class Program
         var after = Files.WavPeak(output);
         Check(after > before * 1.8 && after < before * 2.2, $"peak {before:0.000} → {after:0.000}");
         return $"+6 dB measured (peak {before:0.000} → {after:0.000})";
+    }
+
+    private static string ToolOcr(string root)
+    {
+        var folder = NewFolder(root, "ocr");
+        Files.WriteTextImage(Path.Combine(folder, "scan.png"), "WinFlow Recognition 2026");
+        var window = Explorer.Open(folder);
+        try
+        {
+            var visible = StartDrag(Explorer.Item(window, "scan.png"), Input.VK_CONTROL);
+            if (!Items(visible).Contains("Recognize Text"))
+            {
+                MoveToItem(visible, "MORE");
+                visible = log.WaitFor("radial-visible", 3000) ?? throw new Exception("no second page");
+            }
+            MoveToItem(visible, "Recognize Text");
+            log.Mark();
+            Input.LeftUp();
+            Input.KeyUp(Input.VK_CONTROL);
+            var result = log.WaitFor("result", 20000) ?? throw new Exception("no result");
+            Check(result.Contains("success=True"), result);
+            var text = File.ReadAllText(EventLog.Field(result, "outputs"));
+            Check(text.Contains("Recognition", StringComparison.OrdinalIgnoreCase) && text.Contains("2026"), $"recognised: '{text.Trim()}'");
+            return $"Windows OCR recognised \"{text.Trim()}\"";
+        }
+        finally { ReleaseAll(); Explorer.Close(window); }
     }
 
     // MARK: Settings

@@ -1,6 +1,6 @@
 # WinFlow — libraries, engines and licences
 
-WinFlow itself is MIT-licensed (see `LICENSE`). Every library and engine was chosen for a permissive licence and checked before use. Nothing is downloaded at run time; bundled tools are pinned to a version and checked against a SHA-256 hash when the installer is built.
+WinFlow itself is MIT-licensed (see `LICENSE`). Every library and engine was chosen for a permissive licence and checked before use. Nothing is downloaded at run time; bundled tools are pinned to a version and checked against a SHA-256 hash when the installer is built (`packaging/tools.lock.json`).
 
 ## .NET libraries (NuGet, linked into WinFlow)
 
@@ -16,16 +16,19 @@ WinFlow itself is MIT-licensed (see `LICENSE`). Every library and engine was cho
 | ↳ PDFium (bblanchon.PDFium) | — | BSD-3-Clause / Apache-2.0 | PDF rendering engine |
 | ↳ SkiaSharp | — | MIT | Page bitmaps |
 | PdfPig | 0.1.16 | Apache-2.0 | PDF text extraction, PDF creation in tests |
-| .NET 10 (System.IO.Compression, System.Formats.Tar, System.Text.Json, WPF) | 10.0 | MIT | ZIP, TAR, GZip, JSON, user interface |
+| Markdig | 1.6.0 | BSD-2-Clause | Markdown |
+| DocumentFormat.OpenXml | 3.5.1 | MIT | Word (DOCX) |
+| HtmlAgilityPack | 1.13.1 | MIT | HTML |
+| .NET 10 (System.IO.Compression, System.Formats.Tar, System.Text.Json, WPF, Windows Forms for the tray icon) | 10.0 | MIT | ZIP, TAR, GZip, JSON, user interface |
 | xUnit, Microsoft.NET.Test.Sdk | — | Apache-2.0 / MIT | Tests only (not shipped) |
 
 ## Bundled command-line engines (separate programs, called with argument lists, never through a shell)
 
 | Engine | Licence | Used for | Notes |
 |---|---|---|---|
-| FFmpeg (gyan.dev build) | GPL-3.0 (build includes x264/x265) | Audio and video | A separate executable, not linked: WinFlow's MIT code is not affected. The FFmpeg licence and a source link are shipped next to `ffmpeg.exe`. |
-| 7-Zip (7za) | LGPL-2.1 + unRAR restriction (not used) + BSD-3 | Writing 7Z and TAR.XZ | Separate executable. |
-| qpdf | Apache-2.0 | PDF tools (planned: rotate, split, encrypt, compress, overlay) | Separate executable. |
+| FFmpeg 9.1 (gyan.dev essentials build) | GPL-3.0 (build includes x264/x265) | Audio and video | A separate executable, not linked: WinFlow's MIT code is not affected. The FFmpeg licence and a source link are shipped next to `ffmpeg.exe`. |
+| 7-Zip 26.06 (7za) | LGPL-2.1 + unRAR restriction (not used) + BSD-3 | Writing 7Z and TAR.XZ | Separate executable. |
+| qpdf 12.4.2 | Apache-2.0 | PDF tools: merge, split, pages, rotate, compress, protect, unlock, watermark/page-number overlays | Separate executable. |
 
 ## Rejected
 
