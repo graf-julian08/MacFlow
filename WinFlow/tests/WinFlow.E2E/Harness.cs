@@ -47,11 +47,11 @@ internal sealed class EventLog(string path)
 
     public static string Field(string line, string name)
     {
-        // "items" is always the last field and may contain spaces.
-        if (name == "items")
+        // "items" and "outputs" are always the last field and may contain spaces.
+        if (name is "items" or "outputs")
         {
-            var at = line.IndexOf(" items=", StringComparison.Ordinal);
-            return at < 0 ? "" : line[(at + 7)..];
+            var at = line.IndexOf($" {name}=", StringComparison.Ordinal);
+            return at < 0 ? "" : line[(at + name.Length + 2)..];
         }
         var match = Regex.Match(line, $@"(?:^|\s){Regex.Escape(name)}=(\S+)");
         return match.Success ? match.Groups[1].Value : "";
