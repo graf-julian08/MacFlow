@@ -138,13 +138,15 @@ internal static class Program
                     break;
             }
             Input.KeyUp(Input.VK_SHIFT);
-            var ev = log.WaitFor(expectedEvent, 4000);
+            // With "None" as the last effect, OLE ends the drag with DragLeave
+            // instead of Drop; WinFlow then logs drag-ended-without-drop.
+            var ev = log.WaitFor(expectedEvent, 4000) ?? log.WaitFor("drag-ended-without-drop", 1000);
             Thread.Sleep(800);
             Check(ev is not null, $"expected '{expectedEvent}', got: {string.Join(" / ", log.New())}");
             Check(!log.New().Any(l => l.Contains("result")), "an action ran");
             Check(File.Exists(source) && Files.Hash(source) == hash, "original changed or moved");
             Check(Directory.GetFiles(folder).Length == 1, "unexpected files: " + string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName)));
-            return $"'{expectedEvent}', folder unchanged";
+            return $"'{EventLog.Event(ev!)}', no action, folder and original unchanged";
         }
         finally { ReleaseAll(); Explorer.Close(window); }
     }

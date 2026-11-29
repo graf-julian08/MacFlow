@@ -42,6 +42,9 @@ internal sealed class EventLog(string path)
         return null;
     }
 
+    /// <summary>The event name of a log line ("12:00:00.000 drop-cancel …" → "drop-cancel").</summary>
+    public static string Event(string line) => line.Split(' ', 3) is { Length: >= 2 } parts ? parts[1] : line;
+
     public static string Field(string line, string name)
     {
         // "items" is always the last field and may contain spaces.
