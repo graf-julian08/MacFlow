@@ -18,17 +18,25 @@ public static class ExternalTool
         lock (Cache)
         {
             if (Cache.TryGetValue(name, out var cached)) return cached;
-            var exe = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".exe" : name;
-            var candidates = new[]
-            {
-                Path.Combine(AppContext.BaseDirectory, "tools", name, exe),
-                Path.Combine(AppContext.BaseDirectory, "tools", exe),
-            }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-                .Select(dir => Path.Combine(dir, exe)));
-            var found = candidates.FirstOrDefault(File.Exists);
+            var found = Locate(name, Path.Combine(AppContext.BaseDirectory, "tools"), Environment.GetEnvironmentVariable("PATH"));
             Cache[name] = found;
             return found;
         }
+    }
+
+    /// <summary>
+    /// Bundled tools first: "tools/&lt;name&gt;/", then any "tools/*/" folder
+    /// (ffprobe ships inside the ffmpeg folder), then "tools/", then PATH.
+    /// </summary>
+    internal static string? Locate(string name, string toolsRoot, string? path)
+    {
+        var exe = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".exe" : name;
+        var bundled = new List<string> { Path.Combine(toolsRoot, name, exe) };
+        if (Directory.Exists(toolsRoot))
+            bundled.AddRange(Directory.EnumerateDirectories(toolsRoot).Order(StringComparer.OrdinalIgnoreCase).Select(d => Path.Combine(d, exe)));
+        bundled.Add(Path.Combine(toolsRoot, exe));
+        var onPath = (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).Select(dir => Path.Combine(dir, exe));
+        return bundled.Concat(onPath).FirstOrDefault(File.Exists);
     }
 
     public sealed record Result(int ExitCode, string Output, string Error);

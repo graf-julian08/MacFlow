@@ -187,3 +187,35 @@ public class CodeReaderTests : IDisposable
     public void PictureWithoutCodeGivesNothing() =>
         Assert.Empty(WinFlow.Engines.Tools.CodeReader.Read(ImageFixtures.Create(dir, "png")));
 }
+
+public class ToolLocationTests : IDisposable
+{
+    private readonly string dir = Directory.CreateTempSubdirectory("wf-locate-").FullName;
+    public void Dispose() => TestDirectory.Delete(dir);
+
+    private string Touch(params string[] parts)
+    {
+        var path = Path.Combine([dir, .. parts]);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "");
+        return path;
+    }
+
+    private static string Exe(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
+
+    [Fact]
+    public void BundledToolsInTheirOwnOrASiblingFolderComeBeforePath()
+    {
+        var tools = Path.Combine(dir, "tools");
+        var ffmpeg = Touch("tools", "ffmpeg", Exe("ffmpeg"));
+        var ffprobe = Touch("tools", "ffmpeg", Exe("ffprobe"));     // shipped together with ffmpeg
+        var qpdf = Touch("tools", "qpdf", Exe("qpdf"));
+        var onPath = Touch("bin", Exe("ffprobe"));
+        var path = Path.GetDirectoryName(onPath);
+        Assert.Equal(ffmpeg, ExternalTool.Locate("ffmpeg", tools, path));
+        Assert.Equal(ffprobe, ExternalTool.Locate("ffprobe", tools, path));
+        Assert.Equal(qpdf, ExternalTool.Locate("qpdf", tools, path));
+        Assert.Equal(onPath, ExternalTool.Locate("ffprobe", Path.Combine(dir, "missing"), path));
+        Assert.Null(ExternalTool.Locate("nothing", tools, path));
+    }
+}
