@@ -68,8 +68,8 @@ internal sealed class RadialController
         window.ShowItems(items, mode.Title(), detail);
         var (cx, cy) = CenterOnScreen();
         TestLog.Write($"radial-visible mode={mode} center={cx},{cy} scale={Native.ScaleAt(new Native.POINT { X = cx, Y = cy }):0.###} " +
-                      $"outer={window.Layout.OuterRadius} inner={window.Layout.InnerRadius} count={items.Count} " +
-                      $"items={string.Join('|', items.Select(i => i.Label))} files={files.Count}");
+                      $"outer={window.Layout.OuterRadius} inner={window.Layout.InnerRadius} count={items.Count} files={files.Count} " +
+                      $"items={string.Join('|', items.Select(i => i.Label))}");
     }
 
     private (int X, int Y) CenterOnScreen()

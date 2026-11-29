@@ -44,6 +44,12 @@ internal sealed class EventLog(string path)
 
     public static string Field(string line, string name)
     {
+        // "items" is always the last field and may contain spaces.
+        if (name == "items")
+        {
+            var at = line.IndexOf(" items=", StringComparison.Ordinal);
+            return at < 0 ? "" : line[(at + 7)..];
+        }
         var match = Regex.Match(line, $@"(?:^|\s){Regex.Escape(name)}=(\S+)");
         return match.Success ? match.Groups[1].Value : "";
     }
@@ -103,8 +109,9 @@ internal static class Explorer
     public static System.Windows.Point Center(AutomationElement element)
     {
         var r = element.Current.BoundingRectangle;
-        // Grab the item near its icon/name, not the empty right part of the row.
-        return new System.Windows.Point(r.Left + Math.Min(60, r.Width / 2), r.Top + r.Height / 2);
+        // Press on the icon/name: the empty rest of a details row starts a
+        // selection rectangle instead of a file drag.
+        return new System.Windows.Point(r.Left + Math.Min(26, r.Width / 2), r.Top + r.Height / 2);
     }
 
     public static void Close(AutomationElement window)
